@@ -1,6 +1,7 @@
 package cx.m42.apps.dates
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -84,6 +86,7 @@ private fun DifferencePage(instance: DatesInstance, state: DatesState, strings: 
         strings = strings,
         onChange = instance::setStart,
         onToday = instance::startToday,
+        today = instance::today,
         tag = "start",
     )
     DateField(
@@ -93,6 +96,7 @@ private fun DifferencePage(instance: DatesInstance, state: DatesState, strings: 
         strings = strings,
         onChange = instance::setEnd,
         onToday = instance::endToday,
+        today = instance::today,
         tag = "end",
     )
     ToggleRow(
@@ -169,6 +173,7 @@ private fun ShiftPage(instance: DatesInstance, state: DatesState, strings: Dates
         strings = strings,
         onChange = instance::setBase,
         onToday = instance::baseToday,
+        today = instance::today,
         tag = "base",
     )
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
@@ -348,22 +353,35 @@ private fun DateField(
     strings: DatesStrings,
     onChange: (String) -> Unit,
     onToday: () -> Unit,
+    today: () -> CalendarDate,
     tag: String,
 ) {
     val tokens = AppTheme
+    val picker = rememberSystemDatePicker()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text(text = label, style = tokens.label, color = tokens.muted, modifier = Modifier.padding(bottom = 4.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(modifier = Modifier.weight(1f)) {
-                AppTextField(
-                    value = text,
-                    onValueChange = onChange,
-                    placeholder = strings.placeholder,
-                    label = label,
-                    // Digits with a separator key; eight bare digits work too, for a keypad with none.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                    modifier = Modifier.testTag("$TAG:$tag"),
-                )
+                if (picker != null) {
+                    // A phone: the field is a button that opens the system calendar.
+                    PickerField(
+                        text = text,
+                        placeholder = strings.placeholder,
+                        label = label,
+                        onClick = { picker.show(date ?: today()) { onChange(DatesInstance.format(it)) } },
+                        tag = "$TAG:$tag",
+                    )
+                } else {
+                    AppTextField(
+                        value = text,
+                        onValueChange = onChange,
+                        placeholder = strings.placeholder,
+                        label = label,
+                        // Digits with a separator key; eight bare digits work too, for a keypad with none.
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        modifier = Modifier.testTag("$TAG:$tag"),
+                    )
+                }
             }
             AppButton(
                 text = strings.today,
@@ -386,6 +404,29 @@ private fun DateField(
                 modifier = Modifier.padding(top = 4.dp).testTag("$TAG:$tag-echo"),
             )
         }
+    }
+}
+
+/** Looks like [AppTextField], so the screen reads the same on every platform, but opens a calendar. */
+@Composable
+private fun PickerField(text: String, placeholder: String, label: String, onClick: () -> Unit, tag: String) {
+    val tokens = AppTheme
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
+            .background(tokens.background)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = text.ifEmpty { placeholder },
+            style = tokens.body,
+            color = if (text.isEmpty()) tokens.muted else tokens.foreground,
+        )
     }
 }
 
