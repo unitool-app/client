@@ -55,6 +55,14 @@
             android:name="firebase_messaging_auto_init_enabled"
             android:value="false" />
 
+        <!--
+          The status-bar icon of the notifications Superizer draws itself — local reminders (0.9.0),
+          such as the fasting app's. Without it the launcher icon, which shows as a white square.
+        -->
+        <meta-data
+            android:name="cx.m42.superizer.notification_icon"
+            android:resource="@drawable/ic_launcher_monochrome" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
