@@ -23,6 +23,18 @@ concurrency:
 
 permissions:
   contents: read
+  # Superizer from its GitHub Packages (env below).
+  packages: read
+
+# Gradle configures the whole project, the phone included, so the library has to resolve.
+# The library as a built release — the version `gradle/libs.versions.toml` pins — from Superizer's
+# GitHub Packages, not checked out and compiled again on every run (settings.gradle.kts). The job's
+# own GITHUB_TOKEN reads it (`packages: read`, the package is public); SUPERIZER_PACKAGES_TOKEN,
+# a classic PAT with `read:packages`, is only for the day it is not.
+env:
+  SUPERIZER_FROM_MAVEN: '1'
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
 
 jobs:
   static:
@@ -30,18 +42,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-
-      # Gradle configures the whole project, the phone included, so the library has to be there,
-      # next door as on a developer's machine (the same as verify.yml).
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          ref: ${{ vars.SUPERIZER_REF || '' }}
-          token: ${{ secrets.SUPERIZER_TOKEN || github.token }}
-          path: superizer-checkout
-
-      - name: Put the library where settings.gradle.kts looks for it
-        run: mv superizer-checkout ../superizer
 
       - uses: actions/setup-java@v4
         with:

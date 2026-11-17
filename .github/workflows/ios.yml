@@ -34,7 +34,19 @@ concurrency:
   group: ios-${{ github.ref }}-${{ github.event.label.name || github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'push' && github.ref != 'refs/heads/main' }}
 
+# The library from Superizer's GitHub Packages (env below); nothing else here needs the token.
+permissions:
+  contents: read
+  packages: read
+
 env:
+  # The library as a built release — the version `gradle/libs.versions.toml` pins — from Superizer's
+  # GitHub Packages (settings.gradle.kts): on the Mac only the framework is linked, the library is
+  # not compiled again. The job's own GITHUB_TOKEN reads it (`packages: read`, the package is
+  # public); SUPERIZER_PACKAGES_TOKEN, a classic PAT with `read:packages`, is only for the day it is not.
+  SUPERIZER_FROM_MAVEN: '1'
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
   # Compose Multiplatform 1.11.1 references UIViewLayoutRegion, an iOS 26 class, behind an
   # availability check; an older SDK's linker has to be told to leave it undefined.
   OTHER_LDFLAGS: '$(inherited) -Wl,-U,_OBJC_CLASS_$_UIViewLayoutRegion'
@@ -48,13 +60,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-        # With external/app-learn: Learning English goes into the build (.ai-notes/app-learn D644).
+        # With external/app-learn: its apps go into the build (.ai-notes/app-learn D644).
         with:
           submodules: true
+      # ...at the head of its main, not at the pinned commit (.ai-notes/app-learn D674).
+      - uses: ./.github/actions/app-learn-head
       - uses: ./.github/actions/ios-prepare
         with:
-          superizer_repo: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          superizer_ref: ${{ vars.SUPERIZER_REF || '' }}
           google_service_info_plist_base64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
 
       - name: Build for the simulator
@@ -77,13 +89,13 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-        # With external/app-learn: Learning English goes into the build (.ai-notes/app-learn D644).
+        # With external/app-learn: its apps go into the build (.ai-notes/app-learn D644).
         with:
           submodules: true
+      # ...at the head of its main, not at the pinned commit (.ai-notes/app-learn D674).
+      - uses: ./.github/actions/app-learn-head
       - uses: ./.github/actions/ios-prepare
         with:
-          superizer_repo: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          superizer_ref: ${{ vars.SUPERIZER_REF || '' }}
           google_service_info_plist_base64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
 
       # Unsigned on purpose: the certificate lives on the owner's Mac and never in this repository.
@@ -115,9 +127,11 @@ jobs:
       uploaded: ${{ steps.upload.outputs.uploaded }}
     steps:
       - uses: actions/checkout@v4
-        # With external/app-learn: Learning English goes into the build (.ai-notes/app-learn D644).
+        # With external/app-learn: its apps go into the build (.ai-notes/app-learn D644).
         with:
           submodules: true
+      # ...at the head of its main, not at the pinned commit (.ai-notes/app-learn D674).
+      - uses: ./.github/actions/app-learn-head
 
       # Secrets cannot be read in a job-level `if`, so the check is a step with an output. Missing
       # secrets end the job green with a notice: this lane is opt-in, not a gate.
@@ -148,8 +162,6 @@ jobs:
       - uses: ./.github/actions/ios-prepare
         if: steps.gate.outputs.ready == 'true'
         with:
-          superizer_repo: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          superizer_ref: ${{ vars.SUPERIZER_REF || '' }}
           google_service_info_plist_base64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
 
       # Signed by hand, as agentiz is. Automatic signing on a clean runner would have to mint a

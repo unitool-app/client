@@ -161,7 +161,7 @@ internal class DatesInstance(
         runtime.scope.launch { runtime.storage.set(key, value.toString()) }
     }
 
-    private fun today(): CalendarDate {
+    internal fun today(): CalendarDate {
         val now = runtime.clock.now()
         return CalendarDate.today(now, utcOffset(now))
     }

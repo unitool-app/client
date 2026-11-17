@@ -14,7 +14,11 @@ import cx.m42.apps.calculator.CalculatorApp
 import cx.m42.apps.calculator.CalculatorConfig
 import cx.m42.apps.converter.ConverterApp
 import cx.m42.apps.counters.CountersApp
+import cx.m42.apps.fasting.FastingApp
 import cx.m42.apps.crrestore.CrRestoreApp
+import cx.m42.apps.crnote.CrNoteApp
+import cx.m42.services.vault.BiometricKey
+import cx.m42.services.vault.PrivateFiles
 import cx.m42.apps.qrscanner.QrScannerApp
 import cx.m42.apps.passwords.PasswordsApp
 import cx.m42.apps.dates.DatesApp
@@ -45,8 +49,10 @@ import cx.m42.services.link.LocalLink
 import cx.m42.services.qr.QrScanner
 import cx.m42.services.share.FileSharer
 import cx.m42.services.files.FileSaver
+import cx.m42.superizer.runtime.FileDownloader
 import cx.m42.superizer.runtime.FilePicker
 import cx.m42.superizer.runtime.NetworkService
+import cx.m42.superizer.host.net.KtorFileDownloader
 import cx.m42.superizer.host.net.KtorNetworkService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonPrimitive
@@ -78,10 +84,15 @@ public fun buildUnitool(
 ): Superizer {
     // Made here rather than left to the library's default, so the host's own screens — the
     // backup's GitHub keys — use the very service the apps do. A test hands in its fake.
-    val net = network ?: KtorNetworkService(KtorNetworkService.defaultClient())
+    val client = if (network == null) KtorNetworkService.defaultClient() else null
+    val net = network ?: KtorNetworkService(client!!)
+    // Superizer 0.8.2 gives apps a FileDownloader only on its own client, and this host brings its
+    // network: the books of app-learn download over the same client (external/app-learn/UNITOOL-BOOKS.md).
+    // A test's fake network has none, so there the apps see no downloader.
+    val downloader = client?.let(::KtorFileDownloader)
     // Signing in to the website with the app (.ai-notes/site/02): Settings → Website.
     val web = WebSignIn(net, server, currentPlatform(), BuildInfo.VERSION)
-    return buildHost(scope, debug, security, tools.with(net, web.opened), net, server, web, extra)
+    return buildHost(scope, debug, security, tools.with(net, web.opened), net, downloader, server, web, extra)
 }
 
 private fun buildHost(
@@ -90,6 +101,7 @@ private fun buildHost(
     security: UnitoolSecurity?,
     tools: HostTools,
     network: NetworkService,
+    downloader: FileDownloader?,
     server: String,
     web: WebSignIn,
     extra: SuperizerBuilder.() -> Unit,
@@ -132,6 +144,9 @@ private fun buildHost(
     register(DatesApp())
     // Named counters with plus and minus — levels in a board game. Public and offline, in the catalog.
     register(CountersApp())
+    // Intermittent fasting: started, ate, finished, and a reminder an hour before the end and at the
+    // end, shown by the phone itself (Superizer 0.9.0 Reminders; .ai-notes/done/fasting). In the catalog.
+    register(FastingApp())
     // What a QR code holds, read out; non-text as hex; a file cut into many codes put back
     // (.ai-notes/qr-scanner). Public and offline, in the catalog.
     register(QrScannerApp())
@@ -146,7 +161,10 @@ private fun buildHost(
     // Secret too (.ai-notes/cr-restore): opens what age, `openssl enc` and a split secret sealed, from
     // QR codes or a file, and keeps none of it. No lock to come in; the lock while it holds a result.
     register(CrRestoreApp())
-    // Whatever is in the build only when its module is: Learning English from the app-learn submodule.
+    // Secret too (.ai-notes/cr-note): notes behind a face and a PIN, a directory per PIN, 178500 wipes
+    // them all. On a phone without a strong biometric — and off the phones — its code opens nothing.
+    register(CrNoteApp())
+    // Whatever is in the build only when its module is: the apps of the app-learn submodule.
     registerOptionalApps()
 
     // What a fresh install has on Home (D48): the calculator, because that is what Unitool was.
@@ -188,6 +206,9 @@ private fun buildHost(
                 // cr-restore, the same way: bracketed and exact, with either bracket (.ai-notes/cr-restore D596).
                 "f6c3354b5f9a7045c1bf196bab55fee4a4ff1b99cd3ece40e643356101ea6a7e" to ActivationResult.Success(Activation(AppId(CrRestoreApp.ID))),
                 "e3865e28654ae6c36b8c0b095c339129e1b268e0bec1c5537a4ac6d414f26983" to ActivationResult.Success(Activation(AppId(CrRestoreApp.ID))),
+                // cr-note, the same way (.ai-notes/cr-note D650).
+                "a18057844f206470946f7dc516e1ba7eb37e8712b9c0a217dafc04995eab4668" to ActivationResult.Success(Activation(AppId(CrNoteApp.ID))),
+                "12e97b0a1af3a70107230296cdb60b8582d87455957f51da89a6499d48aca19c" to ActivationResult.Success(Activation(AppId(CrNoteApp.ID))),
             ),
         ),
     )
@@ -214,10 +235,14 @@ private fun buildHost(
         qrScanner { camera.scan() }
     }
     tools.sharer?.let { service(FileSharer.Key, it) }
+    downloader?.let { service(FileDownloader.Key, it) }
     // The phone's side of a computer's browser asking for a password (passwords-browser D538).
     tools.link?.let { service(LocalLink.Key, it) }
     tools.files?.let { service(FilePicker.Key, it) }
     tools.saver?.let { service(FileSaver.Key, it) }
+    // cr-note's chip key and its files (D654, D662): each app its own, by the caller's id.
+    tools.biometricKey?.let { make -> service(BiometricKey.Key) { caller: AppId -> make(caller) } }
+    tools.privateFiles?.let { make -> service(PrivateFiles.Key) { caller: AppId -> make(caller) } }
 
     // Keys, the vault behind runtime.secrets, and the diagnostics of both (ssh-new 07 §2.2): what
     // the platform brought, handed to the host. A test builds without it and gets a host with none.

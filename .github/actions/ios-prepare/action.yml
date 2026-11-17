@@ -1,16 +1,9 @@
-# The steps every iOS job starts with: the library next door, a JDK, Gradle, and the optional
+# The steps every iOS job starts with: a JDK, Gradle, and the optional
 # Firebase config. One place, so the three lanes in ios.yml cannot drift apart.
 name: ios-prepare
-description: Check out Superizer beside the repo, set up Java and Gradle, drop in GoogleService-Info.plist if the secret is set
+description: Set up Java and Gradle, drop in GoogleService-Info.plist if the secret is set
 
 inputs:
-  superizer_repo:
-    description: Repository of the library (mode B in settings.gradle.kts)
-    required: true
-  superizer_ref:
-    description: Ref of the library; empty means its default branch
-    required: false
-    default: ''
   google_service_info_plist_base64:
     description: Base64 of GoogleService-Info.plist; empty leaves push inert
     required: false
@@ -19,16 +12,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/checkout@v4
-      with:
-        repository: ${{ inputs.superizer_repo }}
-        ref: ${{ inputs.superizer_ref }}
-        path: superizer-checkout
-
-    - name: Put the library where settings.gradle.kts looks for it
-      shell: bash
-      run: mv superizer-checkout ../superizer
-
     # Which Xcode the runner image chose, at the top of the log rather than inferred from it.
     - name: Xcode
       shell: bash
