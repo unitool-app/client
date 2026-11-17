@@ -21,20 +21,45 @@ pluginManagement {
  * When the library's checkout is next door, `includeBuild` substitutes the local sources for those
  * coordinates and a change to the contract is visible here on the next build — Gradle's `npm link`.
  * When it is not — CI, a clone without it, or `SUPERIZER_FROM_MAVEN=1` on purpose — the same
- * coordinates resolve out of a repository instead, which is the only way to find out whether the
- * thing actually publishes.
+ * coordinates resolve out of a repository instead — mavenLocal, then Superizer's GitHub Packages —
+ * at the version `gradle/libs.versions.toml` pins. CI always builds that way.
  *
  * That is why no build file in this repository may name a library project directly: the two modes
  * have to be the same text.
  */
+val superizerFromMaven = System.getenv("SUPERIZER_FROM_MAVEN") == "1"
 val superizerDir = file("../superizer")
-if (superizerDir.exists() && System.getenv("SUPERIZER_FROM_MAVEN") != "1") {
+if (superizerDir.exists() && !superizerFromMaven) {
     includeBuild(superizerDir)
 }
 
 dependencyResolutionManagement {
     repositories {
         mavenLocal()
+        /**
+         * Superizer's releases (its `publish.yml`), which is where CI takes the library from: built
+         * once there, not compiled again on every run here. GitHub Packages asks for a token even to
+         * read a public package — a classic PAT with `read:packages`, as `SuperizerPackagesUsername`
+         * and `SuperizerPackagesPassword` in `~/.gradle/gradle.properties` or `ORG_GRADLE_PROJECT_*`
+         * in the environment (CI: the `SUPERIZER_PACKAGES_TOKEN` secret). Only the library's groups
+         * are asked here, and only when the library is not built from its sources.
+         *
+         * Read as optional values, not `credentials(PasswordCredentials::class)`: that one fails the
+         * build at configuration without the token, even when the release is already in mavenLocal.
+         */
+        if (superizerFromMaven || !superizerDir.exists()) {
+            fun property(name: String) = providers.gradleProperty(name)
+                .orElse(providers.environmentVariable("ORG_GRADLE_PROJECT_$name"))
+            maven {
+                name = "SuperizerPackages"
+                url = uri("https://maven.pkg.github.com/adminization/superizer")
+                credentials {
+                    username = property("SuperizerPackagesUsername").orNull
+                    password = property("SuperizerPackagesPassword").orNull
+                }
+                mavenContent { includeGroupAndSubgroups("cx.m42.superizer") }
+            }
+        }
         google {
             mavenContent {
                 includeGroupAndSubgroups("androidx")

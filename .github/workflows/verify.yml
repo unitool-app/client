@@ -8,6 +8,19 @@ name: verify
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: read
+
+# The library as a built release — the version `gradle/libs.versions.toml` pins — from Superizer's
+# GitHub Packages, not checked out and compiled again on every run (settings.gradle.kts). The job's
+# own GITHUB_TOKEN reads it (`packages: read`, the package is public); SUPERIZER_PACKAGES_TOKEN,
+# a classic PAT with `read:packages`, is only for the day it is not.
+env:
+  SUPERIZER_FROM_MAVEN: '1'
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -18,21 +31,6 @@ jobs:
           submodules: true
       # ...at the head of its main, not at the pinned commit (.ai-notes/app-learn D674).
       - uses: ./.github/actions/app-learn-head
-
-      # The library, next door, exactly as it is on a developer's machine. Without it the build
-      # falls back to Maven coordinates, which is mode C and a different thing to test.
-      #
-      # This said `m42cx/superizer` until it was checked: no such repository exists, so this job
-      # had never got past here. The slug now comes from the same repository variable
-      # android-play.yml reads, so a rename is one setting rather than two files that drift.
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          ref: ${{ vars.SUPERIZER_REF || '' }}
-          path: superizer-checkout
-
-      - name: Put the library where settings.gradle.kts looks for it
-        run: mv superizer-checkout ../superizer
 
       - uses: actions/setup-java@v4
         with:
@@ -93,15 +91,6 @@ jobs:
           submodules: true
       # ...at the head of its main, not at the pinned commit (.ai-notes/app-learn D674).
       - uses: ./.github/actions/app-learn-head
-
-      - uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          ref: ${{ vars.SUPERIZER_REF || '' }}
-          path: superizer-checkout
-
-      - name: Put the library where settings.gradle.kts looks for it
-        run: mv superizer-checkout ../superizer
 
       - uses: actions/setup-java@v4
         with:

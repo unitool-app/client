@@ -21,8 +21,8 @@ record is created and can never be changed for that listing afterwards.
 2. Writes the upload keystore into `RUNNER_TEMP` — never into the workspace, where the artifact
    upload at the end would sweep it up — and confirms with `keytool` that it holds the alias the
    build is about to ask for.
-3. Checks out the library and publishes it to mavenLocal, then builds everything with
-   `SUPERIZER_FROM_MAVEN=1`. See [The library](#the-library) below; this is the step that differs
+3. Builds everything with `SUPERIZER_FROM_MAVEN=1`: the library is the release the catalogue
+   pins, out of Superizer's GitHub Packages, not a checkout compiled again. See [The library](#the-library) below; this is the step that differs
    most from a single-repository app.
 4. Runs **no tests and no listing check** (owner, 2026-10-11): a push to `main` goes straight to
    internal testing. `scripts/verify.sh` and `python3 play/check-listing.py` are run by hand, and
@@ -45,45 +45,31 @@ coordinates. RELEASING.md is explicit that a release must not be built the first
 substitutes whatever is in that directory regardless of what `gradle/libs.versions.toml` pins, so
 the shipped binary would contain a version of the library that no number describes.
 
-So the workflow does the second: it checks the library out into `RUNNER_TEMP` (deliberately *not*
-`../superizer`), runs `publishToMavenLocal` at exactly the version the catalogue names, and exports
-`SUPERIZER_FROM_MAVEN=1` for every step after it. That is mode C of 12 §2, and it is also the only
-thing that proves the library publishes at all — real POMs, real Gradle module metadata, and the
-consumer ProGuard rules that let `composeApp/proguard-rules.pro` stay almost empty.
+So the workflow does the second: every workflow sets `SUPERIZER_FROM_MAVEN=1` and resolves the
+library as a built release, at exactly the version the catalogue names, from Superizer's GitHub
+Packages (`maven.pkg.github.com/adminization/superizer`, filled by its own `publish.yml` on every
+push to its `master`). That is mode C of 12 §2. Nothing of the library is checked out or compiled
+here any more — not on Linux, and not on the Mac, where only the framework is linked.
 
-Two repository variables steer it, and neither is normally set:
+GitHub Packages asks for a token even to read a public package. The job's own `GITHUB_TOKEN` is
+enough — every workflow has `permissions: packages: read`, and the package is public (restoapp's
+CI proved it on 2026-11-17, run 44004546978). No secret is set. `SUPERIZER_PACKAGES_TOKEN`, a
+classic PAT with `read:packages`, takes precedence if it ever is — for the day Superizer is private.
 
-| Variable | Default | When to set it |
-| --- | --- | --- |
-| `SUPERIZER_REPO` | `adminization/superizer` | A fork, or a rename |
-| `SUPERIZER_REF` | the default branch | Pinning a release to a tag or a commit |
-
-A `SUPERIZER_TOKEN` secret would be needed only if that repository were private, because the job's
-own token cannot read another repository and the checkout fails with a 404 rather than a 403.
-`adminization/superizer` is public, so none is set.
-
-> `verify.yml` used to name the library `m42cx/superizer`, which is not a repository that exists —
-> so that job had never got past its second step. Both workflows now read the same variable, so the
-> next rename is one setting rather than two files that drift apart again.
+Locally nothing changes: with `../superizer` next door it is a composite build, as before. To build
+the way CI does, run with `SUPERIZER_FROM_MAVEN=1` and put `SuperizerPackagesUsername` and
+`SuperizerPackagesPassword` in `~/.gradle/gradle.properties` (or have the version in mavenLocal).
 
 ### The ordering this creates
 
-The library is published from its **remote**, not from anything on your machine. So a change that
-spans both repositories has one legal order, and getting it wrong produces a confusing failure
-rather than an obvious one:
+A change that spans both repositories has one legal order:
 
-1. Commit and push Superizer.
-2. Then push Unitool.
+1. Push Superizer to `master`, and wait for its `publish` run to release the new version.
+2. Raise `superizer` in `gradle/libs.versions.toml` to that version, then push Unitool.
 
-Push them the other way round and CI checks out a library without the change, publishes it under
-the version `libs.versions.toml` pins, and fails compiling Unitool against it — while the same
-build passes on the laptop that has both checkouts. Worse, `publishToMavenLocal` will happily
-stamp `0.2.0` onto a tree that is not 0.2.0, because the version is a `-P` flag and not a fact
-about the source.
-
-This is what the `SUPERIZER_REF` variable is for once the pace picks up: pin a release build to
-the exact library commit it was tested against, instead of to whatever the default branch holds
-at the moment the job starts.
+Push them the other way round and dependency resolution fails: the version is not in Packages yet.
+That failure is loud and names the version, which is the point — CI no longer builds against
+whatever the library's default branch holds at the moment the job starts.
 
 ## Every build goes to internal testing
 

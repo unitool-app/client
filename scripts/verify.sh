@@ -6,8 +6,8 @@
 # always an explicit line — the difference between "Android was not built" and "there is no SDK
 # here" is the whole value of the file.
 #
-# SUPERIZER_FROM_MAVEN=1 forces the library to resolve from mavenLocal instead of the checkout next
-# door. That is mode C of 12 §2 and the only thing that proves the library actually publishes.
+# SUPERIZER_FROM_MAVEN=1 forces the library to resolve from mavenLocal or Superizer's GitHub
+# Packages instead of the checkout next door. That is mode C of 12 §2, the way CI builds.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -27,7 +27,7 @@ say "# Unitool — verify"
 say ""
 say "\`$(date -u '+%Y-%m-%d %H:%M:%SZ')\` · $(git rev-parse --short HEAD 2>/dev/null || echo 'no git')"
 if [ "${SUPERIZER_FROM_MAVEN:-0}" = "1" ]; then
-  say "· superizer from **mavenLocal** (mode C)"
+  say "· superizer from **mavenLocal or GitHub Packages** (mode C)"
 elif [ -d ../superizer ]; then
   say "· superizer from **../superizer** (composite build, mode B)"
 else

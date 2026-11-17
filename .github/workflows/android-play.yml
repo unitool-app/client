@@ -6,10 +6,10 @@
 # One thing here is Unitool's own and is not in that reference:
 #
 #   * The library has to come from somewhere. RELEASING.md is explicit that a release must not be
-#     built against whatever happens to be in a checkout next door, so this workflow publishes
-#     Superizer to mavenLocal at the version `gradle/libs.versions.toml` pins and then builds with
-#     SUPERIZER_FROM_MAVEN=1 — mode C of 12 §2. A composite substitution would ship a library that
-#     no version number describes.
+#     built against whatever happens to be in a checkout next door, so this workflow builds with
+#     SUPERIZER_FROM_MAVEN=1 — mode C of 12 §2 — and takes the version `gradle/libs.versions.toml`
+#     pins, as Superizer's own publish.yml released it to GitHub Packages. A composite substitution
+#     would ship a library that no version number describes.
 name: Build and Deploy Android to Google Play
 
 on:
@@ -43,6 +43,17 @@ concurrency:
 
 permissions:
   contents: read
+  # Superizer from its GitHub Packages (env below).
+  packages: read
+
+# The library as a built release (see the header): the version `gradle/libs.versions.toml` pins,
+# from Superizer's GitHub Packages, not checked out and compiled again on every run
+# (settings.gradle.kts). The job's own GITHUB_TOKEN reads it (`packages: read`, the package is
+# public); SUPERIZER_PACKAGES_TOKEN, a classic PAT with `read:packages`, is only for the day it is not.
+env:
+  SUPERIZER_FROM_MAVEN: '1'
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
 
 jobs:
   build_and_deploy:
@@ -131,22 +142,6 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           echo "path=$KEYSTORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # The library's sources, checked out somewhere settings.gradle.kts will *not* find them.
-      # `../superizer` is the one path that turns this into a composite build, and a release built
-      # that way is a release built against an unnamed version of the library — see the header.
-      - name: Checkout Superizer
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.SUPERIZER_REPO || 'adminization/superizer' }}
-          ref: ${{ vars.SUPERIZER_REF || '' }}
-          # Only needed while the library repository is private; the default token cannot read
-          # another repository, so a PAT goes in SUPERIZER_TOKEN when it is.
-          token: ${{ secrets.SUPERIZER_TOKEN || github.token }}
-          path: superizer-src
-
-      - name: Move it out of the composite-build path
-        run: mv superizer-src "$RUNNER_TEMP/superizer"
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
@@ -180,35 +175,15 @@ jobs:
                   -alias "$ANDROID_KEY_ALIAS" >/dev/null
           echo "Keystore contains alias $ANDROID_KEY_ALIAS."
 
-      # The versions this host actually asks for, read out of the catalogue rather than repeated
-      # here. Publishing the library at anything else would resolve to whatever mavenLocal already
-      # had, or to nothing at all.
+      # The version this host asks for, read out of the catalogue for the summary below.
       - name: Read the Superizer version this build pins
         id: superizer
         run: |
           set -euo pipefail
           LIB=$(sed -n 's/^superizer = "\(.*\)"/\1/p' gradle/libs.versions.toml)
-          APPS=$(sed -n 's/^superizer-test-app = .*version = "\([^"]*\)".*/\1/p' gradle/libs.versions.toml)
-          [ -n "$LIB" ] && [ -n "$APPS" ] || { echo "::error::could not read the superizer versions from gradle/libs.versions.toml"; exit 1; }
+          [ -n "$LIB" ] || { echo "::error::could not read the superizer version from gradle/libs.versions.toml"; exit 1; }
           echo "library=$LIB" >> "$GITHUB_OUTPUT"
-          echo "apps=$APPS" >> "$GITHUB_OUTPUT"
-          echo "Superizer $LIB, apps $APPS"
-
-      # Real artifacts — POMs, Gradle module metadata, the consumer ProGuard rules that make
-      # composeApp/proguard-rules.pro able to stay almost empty. A composite build produces none of
-      # those, which is why this is also the only step that can prove the library publishes at all.
-      - name: Publish Superizer to mavenLocal
-        working-directory: ${{ runner.temp }}/superizer
-        run: |
-          ./gradlew publishToMavenLocal \
-            -Psuperizer.version=${{ steps.superizer.outputs.library }} \
-            -Psuperizer.appsVersion=${{ steps.superizer.outputs.apps }} \
-            --stacktrace
-
-      # Everything from here on resolves the library out of mavenLocal. Exported rather than set
-      # per step so a step that forgot it cannot quietly fall back to a different resolution mode.
-      - name: Resolve the library from a repository, not from a checkout
-        run: echo "SUPERIZER_FROM_MAVEN=1" >> "$GITHUB_ENV"
+          echo "Superizer $LIB"
 
       # No tests and no listing check on this path (owner, 2026-10-11): a push to main goes straight
       # to the internal-testing track. `./gradlew verify` is run by hand — `scripts/verify.sh`, or
@@ -336,7 +311,7 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| versionCode | \`$((1000 + GITHUB_RUN_NUMBER))\` |"
-            echo "| Superizer | \`${{ steps.superizer.outputs.library }}\` (from mavenLocal) |"
+            echo "| Superizer | \`${{ steps.superizer.outputs.library }}\` (from GitHub Packages) |"
             echo "| Track | \`${{ inputs.track || 'internal' }}\` |"
             echo "| Uploaded | ${{ github.event_name == 'push' || inputs.upload }} |"
           } >> "$GITHUB_STEP_SUMMARY"

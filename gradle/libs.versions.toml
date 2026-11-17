@@ -63,8 +63,9 @@ superizer-ui-theme = { module = "cx.m42.superizer:ui-theme", version.ref = "supe
 superizer-ui = { module = "cx.m42.superizer:ui", version.ref = "superizer" }
 superizer-host = { module = "cx.m42.superizer:host", version.ref = "superizer" }
 superizer-testing = { module = "cx.m42.superizer:testing", version.ref = "superizer" }
-# Apps version themselves; the library version says nothing about them (02).
-superizer-test-app = { module = "cx.m42.superizer.apps:test-app", version = "1.0.0" }
+# Apps version themselves; the library version says nothing about them (02). 1.0.15 is the one
+# Superizer's publish.yml released together with 0.9.0, so its POM asks for that library.
+superizer-test-app = { module = "cx.m42.superizer.apps:test-app", version = "1.0.15" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
