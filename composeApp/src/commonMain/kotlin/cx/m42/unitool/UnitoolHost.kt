@@ -15,6 +15,7 @@ import cx.m42.apps.calculator.CalculatorConfig
 import cx.m42.apps.converter.ConverterApp
 import cx.m42.apps.counters.CountersApp
 import cx.m42.apps.fasting.FastingApp
+import cx.m42.apps.morse.MorseApp
 import cx.m42.apps.crrestore.CrRestoreApp
 import cx.m42.apps.crnote.CrNoteApp
 import cx.m42.services.vault.BiometricKey
@@ -147,6 +148,9 @@ private fun buildHost(
     // Intermittent fasting: started, ate, finished, and a reminder an hour before the end and at the
     // end, shown by the phone itself (Superizer 0.9.0 Reminders; .ai-notes/done/fasting). In the catalog.
     register(FastingApp())
+    // Morse code: the chart, a text as beeps, a key and practice; Latin, Russian, digits. The first
+    // app drawn with Superizer's ui-kit (0.10.0+). Public and offline, in the catalog.
+    register(MorseApp())
     // What a QR code holds, read out; non-text as hex; a file cut into many codes put back
     // (.ai-notes/qr-scanner). Public and offline, in the catalog.
     register(QrScannerApp())

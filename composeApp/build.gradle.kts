@@ -212,6 +212,7 @@ kotlin {
             implementation(project(":apps:date-diff"))
             implementation(project(":apps:counters"))
             implementation(project(":apps:fasting"))
+            implementation(project(":apps:morse"))
             implementation(project(":apps:qr-scanner"))
             implementation(project(":apps:passwords"))
             implementation(project(":apps:cr-restore"))
