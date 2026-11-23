@@ -16,9 +16,9 @@ import kotlinx.serialization.Serializable
 public data class FastingConfig(val schemaVersion: Int = 1)
 
 /**
- * Intermittent fasting (.ai-notes/done/fasting): «Начал», «Поел», «Закончил», a goal in hours, and a
- * reminder an hour before the end and at the end — shown by the phone itself, through the host's
- * `Reminders` (Superizer 0.9.0). Public and offline: nothing leaves the device.
+ * Intermittent fasting as a logbook of eating windows (.ai-notes/fasting-log): «Начал есть», the
+ * window wanted for the day, «Поел» — past the window it stretches the day — and a reminder an hour
+ * before the window closes and when it does, through the host's `Reminders`. Public and offline.
  *
  * `Reminders` is not in `requires`: desktop and the web have none, and there the app is a timer.
  */
@@ -26,12 +26,12 @@ public class FastingApp : SuperizerApp<FastingConfig>() {
 
     override val manifest: AppManifest = AppManifest(
         id = AppId(ID),
-        version = "1.0.0",
+        version = "2.0.0",
         metadata = AppMetadata(
             title = localized("ru" to "Интервальное голодание", "en" to "Intermittent fasting"),
             description = localized(
-                "ru" to "Отметьте начало голодания — напомним, когда можно есть",
-                "en" to "Mark when a fast starts — get a reminder when you can eat",
+                "ru" to "Окно питания на день, перекусы сверх него и сколько вы голодаете — по неделе",
+                "en" to "A daily eating window, the meals past it, and how long you fast — week by week",
             ),
             // A clock face with its hands at a quarter past.
             icon = AppIcon.Path(

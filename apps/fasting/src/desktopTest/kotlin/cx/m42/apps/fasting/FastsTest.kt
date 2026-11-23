@@ -2,6 +2,7 @@ package cx.m42.apps.fasting
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class FastsTest {
     @Test
@@ -13,29 +14,66 @@ class FastsTest {
     }
 
     @Test
-    fun timesAreOnTheDevicesClock() {
-        // 2023-11-14T22:13:20Z; Moscow is three hours ahead.
+    fun timesAndDaysAreOnTheDevicesClock() {
+        // 2023-11-14T22:13:20Z, a Tuesday; Moscow is three hours ahead.
         val t = 1_700_000_000_000
         assertEquals("22:13", formatTime(t, 0))
         assertEquals("01:13", formatTime(t, 3 * HOUR))
         assertEquals(localDay(t, 0) + 1, localDay(t, 3 * HOUR))
         assertEquals(15 to 11, dayAndMonth(localDay(t, 3 * HOUR)))
+        assertEquals(1, weekday(localDay(t, 0)))
+        assertEquals("вт 14.11", FastingStringsRu.dayTitle(localDay(t, 0)))
     }
 
     @Test
-    fun aRecordReachesItsGoalFromTheLastMeal() {
-        val record = FastRecord("x", firstStart = 0, start = 2 * HOUR, end = 14 * HOUR, goalHours = 12, meals = 1)
-        assertEquals(12 * HOUR, record.duration)
-        assertEquals(true, record.reached)
-        assertEquals(false, record.copy(end = 14 * HOUR - 1).reached)
+    fun aMealPastThePlanStretchesTheWindowAndShortensTheFasting() {
+        val day = Day("d", start = 12 * HOUR, planHours = 4, meals = listOf(13 * HOUR))
+        assertEquals(4 * HOUR, day.window)
+        assertEquals(20 * HOUR, day.fasting)
+        assertEquals(false, day.overrun)
+
+        val stretched = day.copy(meals = day.meals + (17 * HOUR + 30 * MINUTE))
+        assertEquals(5 * HOUR + 30 * MINUTE, stretched.window)
+        assertEquals(90 * MINUTE, stretched.over)
+        assertEquals(18 * HOUR + 30 * MINUTE, stretched.fasting)
     }
 
     @Test
-    fun russianCountsMeals() {
-        assertEquals("поел 1 раз", FastingStringsRu.meals(1))
-        assertEquals("поел 3 раза", FastingStringsRu.meals(3))
-        assertEquals("поел 5 раз", FastingStringsRu.meals(5))
-        assertEquals("поел 12 раз", FastingStringsRu.meals(12))
-        assertEquals("поел 22 раза", FastingStringsRu.meals(22))
+    fun theWeekIsSevenDaysByTheDayOfTheStart() {
+        val today = 20_000L
+        val now = today * DAY + 20 * HOUR
+        val log = listOf(
+            Day("a", start = today * DAY + 12 * HOUR, planHours = 4, meals = listOf(today * DAY + 18 * HOUR)),
+            Day("b", start = (today - 2) * DAY + 10 * HOUR, planHours = 6),
+            Day("c", start = (today - 9) * DAY + 10 * HOUR, planHours = 6),
+        )
+        val week = week(log, now) { 0 }
+        assertEquals((today - 6..today).toList(), week.days)
+        assertEquals(listOf(null, null, null, null, "b", null, "a"), week.entries.map { it?.id })
+        assertEquals(2, week.logged)
+        assertEquals(1, week.onPlan)
+        assertEquals(6 * HOUR, week.averageWindow)
+        assertEquals(18 * HOUR, week.averageFasting)
+        assertEquals(2 * HOUR, week.averageOver)
+    }
+
+    @Test
+    fun theChartSpansTheWindowsWithAnHourAround() {
+        val empty = week(emptyList(), 0) { 0 }
+        assertEquals(8f to 20f, hourRange(empty, { 0 }))
+        val day = 6L
+        val late = Day("x", start = day * DAY + 22 * HOUR, planHours = 4)
+        val week = week(listOf(late), day * DAY + 23 * HOUR) { 0 }
+        assertEquals(19f to 28f, hourRange(week, { 0 }))
+        assertNull(week.entries.first())
+    }
+
+    @Test
+    fun russianCountsTimes() {
+        assertEquals("1 раз", FastingStringsRu.times(1))
+        assertEquals("3 раза", FastingStringsRu.times(3))
+        assertEquals("5 раз", FastingStringsRu.times(5))
+        assertEquals("12 раз", FastingStringsRu.times(12))
+        assertEquals("22 раза", FastingStringsRu.times(22))
     }
 }

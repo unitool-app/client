@@ -16,11 +16,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * The fast going on, the finished ones, and the goal picked for the next one.
+ * The logbook of eating windows (.ai-notes/fasting-log): one [Day] per «Начал есть», newest first,
+ * and the window picked for the next one.
  *
- * Everything lives in `runtime.storage` and is written after every tap; nothing is a session
- * snapshot (D686). The reminders follow the fast: every change cancels both and sets them again
- * from what is stored, so there is one place that decides when they go off.
+ * Everything lives in `runtime.storage` and is written after every tap. The reminders follow the
+ * newest day: every change cancels both and sets them again from what is stored.
  */
 internal class FastingInstance(
     private val runtime: InstanceRuntime,
@@ -32,14 +32,11 @@ internal class FastingInstance(
     /** Null on desktop and the web: there the app is a timer and says nothing about notifications. */
     private val reminders: Reminders? = runtime.service(Reminders.Key)
 
-    private val _current = MutableStateFlow<Fast?>(null)
-    val current: StateFlow<Fast?> get() = _current.asStateFlow()
+    private val _log = MutableStateFlow<List<Day>>(emptyList())
+    val log: StateFlow<List<Day>> get() = _log.asStateFlow()
 
-    private val _history = MutableStateFlow<List<FastRecord>>(emptyList())
-    val history: StateFlow<List<FastRecord>> get() = _history.asStateFlow()
-
-    private val _goal = MutableStateFlow(DEFAULT_GOAL_HOURS)
-    val goal: StateFlow<Int> get() = _goal.asStateFlow()
+    private val _plan = MutableStateFlow(DEFAULT_PLAN_HOURS)
+    val plan: StateFlow<Int> get() = _plan.asStateFlow()
 
     private val _now = MutableStateFlow(runtime.clock.now())
     val now: StateFlow<Long> get() = _now.asStateFlow()
@@ -51,12 +48,16 @@ internal class FastingInstance(
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> get() = _loaded.asStateFlow()
 
+    private val _section = MutableStateFlow(Section.Today)
+    val section: StateFlow<Section> get() = _section.asStateFlow()
+
     private val writing = Mutex()
 
     override suspend fun onLaunch() {
-        _current.value = runtime.storage.getJson<Fast>(KEY_CURRENT)
-        _history.value = runtime.storage.getJson<List<FastRecord>>(KEY_HISTORY).orEmpty()
-        _goal.value = runtime.storage.getJson<Int>(KEY_GOAL)?.takeIf { it in GoalHours } ?: DEFAULT_GOAL_HOURS
+        // The fasts of 1.0 and 1.1 are not carried over (Q305).
+        for (key in OLD_KEYS) runtime.storage.remove(key)
+        _log.value = runtime.storage.getJson<List<Day>>(KEY_DAYS).orEmpty()
+        _plan.value = runtime.storage.getJson<Int>(KEY_PLAN)?.takeIf { it in CustomHours } ?: DEFAULT_PLAN_HOURS
         _permission.value = reminders?.permission()
         _loaded.value = true
         runtime.analytics.screen(FastingApp.ID)
@@ -69,21 +70,42 @@ internal class FastingInstance(
 
     fun offsetAt(epochMillis: Long): Long = offset(epochMillis)
 
-    // ---------------------------------------------------------------- actions
-
-    fun setGoal(hours: Int) {
-        if (hours !in GoalHours) return
-        _goal.value = hours
-        val fast = _current.value
-        save(fast?.copy(goalHours = hours))
+    fun open(section: Section) {
+        _section.value = section
     }
 
-    /** «Начал». The first time it also asks whether notifications may be shown (D684). */
-    fun start() {
-        if (_current.value != null) return
+    /**
+     * The day «Поел» goes to: the newest, while it is still its local day or its planned window has
+     * not closed yet (a window across midnight, D705).
+     */
+    fun active(): Day? {
+        val last = _log.value.firstOrNull() ?: return null
+        val now = _now.value
+        val sameDay = localDay(last.start, offset(last.start)) == localDay(now, offset(now))
+        return last.takeIf { sameDay || now < it.plannedEnd }
+    }
+
+    /** The day before the active one or, with none active, the newest: what the fasting runs from. */
+    fun lastClosed(): Day? = _log.value.firstOrNull()?.takeIf { active() == null }
+
+    // ---------------------------------------------------------------- actions
+
+    /** The window for the next «Начал есть» and, while one is open, for today too. */
+    fun setPlan(hours: Int) {
+        if (hours !in CustomHours) return
+        _plan.value = hours
+        val today = active()
+        if (today != null) replace(today.copy(planHours = hours)) else write()
+    }
+
+    /** «Начал есть». The first time it also asks whether notifications may be shown (D684). */
+    fun startEating() {
+        if (active() != null) return
         val now = runtime.clock.now()
-        save(Fast(firstStart = now, start = now, goalHours = _goal.value))
-        runtime.analytics.event("fasting_start", mapOf("goal" to _goal.value.toString()))
+        val day = Day(id = Random.nextLong().toULong().toString(36), start = now, planHours = _plan.value)
+        _log.value = listOf(day) + _log.value
+        changed()
+        runtime.analytics.event("fasting_start", mapOf("plan" to _plan.value.toString()))
         val service = reminders ?: return
         runtime.scope.launch {
             if (service.permission() == PushPermission.Off) {
@@ -93,40 +115,23 @@ internal class FastingInstance(
         }
     }
 
-    /** «Поел»: the count starts again from now, with the same goal (D691). */
+    /** «Поел»: written down; after the window it stretches the day to this meal (Q302, Q303). */
     fun ate() {
-        val fast = _current.value ?: return
-        save(fast.copy(start = runtime.clock.now(), meals = fast.meals + 1))
+        val day = active() ?: return
+        replace(day.copy(meals = day.meals + runtime.clock.now()))
+        runtime.analytics.event("fasting_ate", mapOf("over" to (runtime.clock.now() > day.plannedEnd).toString()))
     }
 
-    /** «Закончил»: into the history, newest on top. */
-    fun finish() {
-        val fast = _current.value ?: return
-        val record = FastRecord(
-            id = Random.nextLong().toULong().toString(36),
-            firstStart = fast.firstStart,
-            start = fast.start,
-            end = maxOf(runtime.clock.now(), fast.start),
-            goalHours = fast.goalHours,
-            meals = fast.meals,
-        )
-        _history.value = listOf(record) + _history.value
-        save(null)
-        runtime.analytics.event("fasting_finish", mapOf("reached" to record.reached.toString()))
-    }
-
-    /** "Change the start" by [minutes] (D681), never into the future. Before any «Поел» the fast's first start moves with it. */
+    /** "Change the start" by [minutes] (D681), never into the future nor past a meal. */
     fun shiftStart(minutes: Int) {
-        val fast = _current.value ?: return
-        val now = runtime.clock.now()
-        val moved = (fast.start + minutes * MINUTE).coerceAtMost(now)
-        val first = if (fast.meals == 0) moved else minOf(fast.firstStart, moved)
-        save(fast.copy(start = moved, firstStart = first))
+        val day = active() ?: return
+        val limit = day.meals.minOrNull() ?: runtime.clock.now()
+        replace(day.copy(start = (day.start + minutes * MINUTE).coerceAtMost(minOf(limit, runtime.clock.now()))))
     }
 
-    fun deleteRecord(id: String) {
-        _history.value = _history.value.filterNot { it.id == id }
-        write()
+    fun deleteDay(id: String) {
+        _log.value = _log.value.filterNot { it.id == id }
+        changed()
     }
 
     /** The line under the timer: the system's question while it can be asked, its settings after. */
@@ -140,48 +145,44 @@ internal class FastingInstance(
 
     // ---------------------------------------------------------------- storage and reminders
 
-    private fun save(fast: Fast?) {
-        _current.value = fast
+    private fun replace(day: Day) {
+        _log.value = _log.value.map { if (it.id == day.id) day else it }
+        changed()
+    }
+
+    private fun changed() {
         tick()
         write()
         runtime.scope.launch { rearm() }
     }
 
     private fun write() {
-        val fast = _current.value
-        val history = _history.value
-        val goal = _goal.value
+        val log = _log.value
+        val plan = _plan.value
         runtime.scope.launch {
             writing.withLock {
-                if (fast == null) runtime.storage.remove(KEY_CURRENT) else runtime.storage.setJson(KEY_CURRENT, fast)
-                runtime.storage.setJson(KEY_HISTORY, history)
-                runtime.storage.setJson(KEY_GOAL, goal)
+                runtime.storage.setJson(KEY_DAYS, log)
+                runtime.storage.setJson(KEY_PLAN, plan)
             }
         }
     }
 
-    /** Both reminders from the fast as it is now: cancelled, then set again if there is still time. */
+    /** Both reminders from the open window: cancelled, then set again if it has not closed yet. */
     private suspend fun rearm() {
         val service = reminders ?: return
         _permission.value = service.permission()
         service.cancel(REMINDER_BEFORE)
         service.cancel(REMINDER_END)
-        val fast = _current.value ?: return
+        val day = _log.value.firstOrNull() ?: return
         val now = runtime.clock.now()
-        if (fast.end <= now) return
+        if (day.plannedEnd <= now) return
         val words = strings
-        val endText = formatTime(fast.end, offset(fast.end))
-        // "today" as it will be when the reminder is read, not when it is set.
-        val startText = words.at(
-            localDay(fast.start, offset(fast.start)),
-            localDay(fast.end, offset(fast.end)),
-            formatTime(fast.start, offset(fast.start)),
-        )
-        val before = fast.end - BEFORE
+        val endText = formatTime(day.plannedEnd, offset(day.plannedEnd))
+        val before = day.plannedEnd - BEFORE
         if (before > now) {
-            service.schedule(REMINDER_BEFORE, before, words.beforeTitle(), words.beforeBody(fast.goalHours, endText))
+            service.schedule(REMINDER_BEFORE, before, words.beforeTitle(), words.beforeBody(endText))
         }
-        service.schedule(REMINDER_END, fast.end, words.endTitle(fast.goalHours), words.endBody(startText))
+        service.schedule(REMINDER_END, day.plannedEnd, words.endTitle(), words.endBody(day.planHours))
     }
 
     @Composable
@@ -190,9 +191,9 @@ internal class FastingInstance(
     }
 
     companion object {
-        const val KEY_CURRENT = "current"
-        const val KEY_HISTORY = "history"
-        const val KEY_GOAL = "goal"
+        const val KEY_DAYS = "days"
+        const val KEY_PLAN = "plan"
+        val OLD_KEYS = listOf("current", "history", "goal")
         const val REMINDER_BEFORE = "before"
         const val REMINDER_END = "end"
         const val TICK = 20_000L

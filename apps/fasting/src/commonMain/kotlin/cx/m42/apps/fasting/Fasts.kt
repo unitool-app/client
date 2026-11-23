@@ -2,46 +2,80 @@ package cx.m42.apps.fasting
 
 import kotlinx.serialization.Serializable
 
-/** The goals a fast can have, in hours (Q294). */
-internal val GoalHours: List<Int> = listOf(4, 6, 8, 10, 12, 24, 36)
+/** The eating windows to pick from, in hours (Q301); any other is «Своё», 1 to 23 h. */
+internal val PlanHours: List<Int> = listOf(2, 4, 6, 8, 10)
+internal val CustomHours: IntRange = 1..23
 
-internal const val DEFAULT_GOAL_HOURS: Int = 12
+internal const val DEFAULT_PLAN_HOURS: Int = 4
 
 internal const val MINUTE: Long = 60_000L
 internal const val HOUR: Long = 60 * MINUTE
+internal const val DAY: Long = 24 * HOUR
 
 /**
- * The fast going on now.
+ * One day of the logbook (.ai-notes/fasting-log): «Начал есть» at [start], the window wanted for the
+ * day ([planHours], Q301), and every «Поел» after it ([meals]).
  *
- * [start] is where the count runs from: «Начал», moved to the moment of every «Поел» (D691).
- * [firstStart] is when the fast began at all, which is what the history shows.
+ * The window is what was wanted; a meal after it stretches the day's actual window to that meal
+ * (Q302, Q303). The rest of the 24 hours is the day's fasting.
  */
 @Serializable
-internal data class Fast(
-    val firstStart: Long,
-    val start: Long,
-    val goalHours: Int,
-    val meals: Int = 0,
-) {
-    val end: Long get() = start + goalHours * HOUR
-}
-
-/** A finished fast. Its length is from the last «Поел» (or the start) to «Закончил». */
-@Serializable
-internal data class FastRecord(
+internal data class Day(
     val id: String,
-    val firstStart: Long,
     val start: Long,
-    val end: Long,
-    val goalHours: Int,
-    val meals: Int = 0,
+    val planHours: Int,
+    val meals: List<Long> = emptyList(),
 ) {
-    val duration: Long get() = end - start
-    val reached: Boolean get() = duration >= goalHours * HOUR
+    val plannedEnd: Long get() = start + planHours * HOUR
+    val lastMeal: Long get() = maxOf(start, meals.maxOrNull() ?: start)
+
+    /** The end of the actual window: the plan's end, or the last meal if it came later. */
+    val actualEnd: Long get() = maxOf(plannedEnd, lastMeal)
+    val window: Long get() = actualEnd - start
+    val over: Long get() = (lastMeal - plannedEnd).coerceAtLeast(0)
+    val overrun: Boolean get() = over > 0
+
+    /** How long the day fasted: what of the 24 hours the window left. */
+    val fasting: Long get() = (DAY - window).coerceAtLeast(0)
 }
 
-/** A reminder an hour before the end (Q296), unless the end is nearer than that already. */
+/** A reminder an hour before the window closes, unless it closes sooner than that. */
 internal const val BEFORE: Long = HOUR
+
+/** The last [WEEK] days, today included (Q304). */
+internal const val WEEK: Int = 7
+
+internal data class Week(
+    /** Local days, oldest first, today last. */
+    val days: List<Long>,
+    /** The logbook's day for each of [days], if there is one. */
+    val entries: List<Day?>,
+    val logged: Int,
+    val onPlan: Int,
+    val averageWindow: Long,
+    val averageFasting: Long,
+    val averageOver: Long,
+)
+
+/** The week before [now]; a day belongs to the local day of its «Начал есть» (D705). */
+internal fun week(log: List<Day>, now: Long, offset: (Long) -> Long): Week {
+    val today = localDay(now, offset(now))
+    val days = (WEEK - 1 downTo 0).map { today - it }
+    // Two starts on one day: the later one is that day's.
+    val byDay = log.sortedBy { it.start }.associateBy { localDay(it.start, offset(it.start)) }
+    val entries = days.map { byDay[it] }
+    val logged = entries.filterNotNull()
+    val over = logged.filter { it.overrun }
+    return Week(
+        days = days,
+        entries = entries,
+        logged = logged.size,
+        onPlan = logged.count { !it.overrun },
+        averageWindow = if (logged.isEmpty()) 0 else logged.sumOf { it.window } / logged.size,
+        averageFasting = if (logged.isEmpty()) 0 else logged.sumOf { it.fasting } / logged.size,
+        averageOver = if (over.isEmpty()) 0 else over.sumOf { it.over } / over.size,
+    )
+}
 
 /** "5 h 12 min", "45 min", "16 h" — in [hours] and [minutes] the language's own letters. */
 internal fun formatDuration(millis: Long, hours: String, minutes: String): String {
@@ -57,14 +91,21 @@ internal fun formatDuration(millis: Long, hours: String, minutes: String): Strin
 
 /** "20:05" on this device's clock. */
 internal fun formatTime(epochMillis: Long, offsetMillis: Long): String {
-    val minuteOfDay = (epochMillis + offsetMillis).mod(86_400_000L) / MINUTE
+    val minuteOfDay = (epochMillis + offsetMillis).mod(DAY) / MINUTE
     val h = minuteOfDay / 60
     val m = minuteOfDay % 60
     return "${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}"
 }
 
 /** Days since 1970-01-01 on this device's clock. */
-internal fun localDay(epochMillis: Long, offsetMillis: Long): Long = (epochMillis + offsetMillis).floorDiv(86_400_000L)
+internal fun localDay(epochMillis: Long, offsetMillis: Long): Long = (epochMillis + offsetMillis).floorDiv(DAY)
+
+/** Hours since the local midnight of [day]; past 24 for a window that crossed midnight. */
+internal fun hourOf(epochMillis: Long, offsetMillis: Long, day: Long): Float =
+    ((epochMillis + offsetMillis) - day * DAY).toFloat() / HOUR
+
+/** 0 = Monday … 6 = Sunday. 1970-01-01 was a Thursday. */
+internal fun weekday(day: Long): Int = (day + 3).mod(7L).toInt()
 
 /** Day and month of a local day, 1-based. */
 internal fun dayAndMonth(day: Long): Pair<Int, Int> {
@@ -78,4 +119,13 @@ internal fun dayAndMonth(day: Long): Pair<Int, Int> {
     val d = (doy - (153 * mp + 2) / 5 + 1).toInt()
     val m = (if (mp < 10) mp + 3 else mp - 9).toInt()
     return d to m
+}
+
+internal enum class Section(val id: String) {
+    Today("today"),
+    Stats("stats");
+
+    companion object {
+        fun byId(id: String): Section = entries.firstOrNull { it.id == id } ?: Today
+    }
 }

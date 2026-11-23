@@ -1,21 +1,15 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package cx.m42.apps.fasting
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,26 +19,55 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.composeunstyled.Text
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.BellOff
+import com.composables.icons.lucide.ChartBar
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.NotebookPen
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Sun
+import com.composables.icons.lucide.Utensils
+import cx.m42.superizer.kit.AppSections
+import cx.m42.superizer.kit.BarChart
+import cx.m42.superizer.kit.Button
+import cx.m42.superizer.kit.ButtonSize
+import cx.m42.superizer.kit.ButtonVariant
+import cx.m42.superizer.kit.Chip
+import cx.m42.superizer.kit.EmptyState
+import cx.m42.superizer.kit.FactRow
+import cx.m42.superizer.kit.Grid
+import cx.m42.superizer.kit.Icon
+import cx.m42.superizer.kit.Item
+import cx.m42.superizer.kit.ItemGroup
+import cx.m42.superizer.kit.ItemSeparator
+import cx.m42.superizer.kit.Kit
+import cx.m42.superizer.kit.Page
+import cx.m42.superizer.kit.PageHeader
+import cx.m42.superizer.kit.PageWidth
+import cx.m42.superizer.kit.Panel
+import cx.m42.superizer.kit.Pill
+import cx.m42.superizer.kit.QtyStepper
+import cx.m42.superizer.kit.Ring
+import cx.m42.superizer.kit.SectionItem
+import cx.m42.superizer.kit.Stat
+import cx.m42.superizer.kit.Text
+import cx.m42.superizer.kit.TextVariant
+import cx.m42.superizer.kit.Tone
+import cx.m42.superizer.kit.kitClickable
+import cx.m42.superizer.kit.palette
 import cx.m42.superizer.push.PushPermission
 import cx.m42.superizer.runtime.LocalAppRuntime
-import cx.m42.superizer.theme.AppTheme
-import cx.m42.superizer.ui.components.AppButton
-import cx.m42.superizer.ui.components.ButtonSize
-import cx.m42.superizer.ui.components.ButtonVariant
-import cx.m42.superizer.ui.components.RowDivider
 import kotlinx.coroutines.delay
 
 private const val TAG = FastingApp.ID
 
 /**
- * One page (D680): the goal and «Начал» when not fasting; the timer, «Поел» and «Закончил» while
- * fasting; the history under both.
+ * Two sections on Superizer's ui-kit: «Сегодня» — the eating window as it goes, «Поел» and the
+ * fasting after it; «Статистика» — the week as a sleep-style chart and the logbook under it.
  */
 @Composable
 internal fun FastingScreen(instance: FastingInstance) {
@@ -52,7 +75,7 @@ internal fun FastingScreen(instance: FastingInstance) {
     val langTag by runtime.locale.langTag.collectAsState()
     val strings = remember(langTag) { runtime.locale.pick(FastingStringTables, FastingStringsEn) }
     val loaded by instance.loaded.collectAsState()
-    val current by instance.current.collectAsState()
+    val section by instance.section.collectAsState()
 
     // While the page is on screen, as the 2FA codes tick: nothing runs once the app is closed.
     LaunchedEffect(instance) {
@@ -62,248 +85,297 @@ internal fun FastingScreen(instance: FastingInstance) {
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(AppTheme.pageBackground)) {
-        if (!loaded) return@Box
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
-            Card {
-                GoalPicker(instance, strings)
-                Spacer(Modifier.height(16.dp))
-                val fast = current
-                if (fast == null) {
-                    AppButton(
-                        text = strings.start,
-                        onClick = instance::start,
-                        modifier = Modifier.fillMaxWidth().testTag("$TAG:start"),
-                    )
-                } else {
-                    Timer(instance, strings, fast)
+    if (!loaded) {
+        Box(Modifier.fillMaxSize())
+        return
+    }
+    val items = remember(strings) {
+        listOf(
+            SectionItem(Section.Today.id, strings.today, Lucide.Sun),
+            SectionItem(Section.Stats.id, strings.stats, Lucide.ChartBar),
+        )
+    }
+    AppSections(items, section.id, { instance.open(Section.byId(it)) }) {
+        Page(PageWidth.Narrow) {
+            when (section) {
+                Section.Today -> {
+                    PageHeader(strings.today)
+                    TodaySection(instance, strings)
                 }
-                NotificationLine(instance, strings)
+                Section.Stats -> {
+                    PageHeader(strings.stats, description = strings.lastWeek)
+                    StatsSection(instance, strings)
+                }
             }
-            History(instance, strings)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+// -------------------------------------------------------------------- today
+
 @Composable
-private fun GoalPicker(instance: FastingInstance, strings: FastingStrings) {
-    val tokens = AppTheme
-    val goal by instance.goal.collectAsState()
-    Text(text = strings.goal, style = tokens.label, color = tokens.muted, modifier = Modifier.padding(bottom = 6.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (hours in GoalHours) {
-            AppButton(
-                text = strings.goalButton(hours),
-                onClick = { instance.setGoal(hours) },
-                variant = if (hours == goal) ButtonVariant.Default else ButtonVariant.Outline,
-                size = ButtonSize.Sm,
-                modifier = Modifier.testTag("$TAG:goal:$hours"),
+private fun TodaySection(instance: FastingInstance, strings: FastingStrings) {
+    // Read so that a tap or a tick recomposes what active() decides.
+    instance.log.collectAsState().value
+    instance.now.collectAsState().value
+    val day = instance.active()
+    if (day != null) {
+        Window(instance, strings, day)
+    } else {
+        Fasting(instance, strings)
+        Panel(title = strings.plan) {
+            PlanPicker(instance, strings)
+            Button(
+                strings.startEating,
+                instance::startEating,
+                Modifier.fillMaxWidth().testTag("$TAG:start"),
+                size = ButtonSize.Lg,
+                leadingIcon = Lucide.Utensils,
             )
+            Text(strings.notStarted, variant = TextVariant.Muted)
+        }
+    }
+    NotificationLine(instance, strings)
+}
+
+/** With no window open: how long the fasting has gone on since the last one closed. */
+@Composable
+private fun Fasting(instance: FastingInstance, strings: FastingStrings) {
+    val now by instance.now.collectAsState()
+    val last = instance.lastClosed() ?: return
+    val since = last.actualEnd
+    Panel {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(strings.fastingNow, variant = TextVariant.Muted)
+            Text(formatDuration(now - since, strings.h, strings.min), Modifier.testTag("$TAG:fasting"), variant = TextVariant.H2)
+            Text(strings.windowClosed + " " + at(instance, strings, since, now), variant = TextVariant.Muted)
         }
     }
 }
 
 @Composable
-private fun Timer(instance: FastingInstance, strings: FastingStrings, fast: Fast) {
-    val tokens = AppTheme
+private fun Window(instance: FastingInstance, strings: FastingStrings, day: Day) {
     val now by instance.now.collectAsState()
     var editing by remember { mutableStateOf(false) }
-    val elapsed = (now - fast.start).coerceAtLeast(0)
-    val goalMillis = fast.goalHours * HOUR
-    val today = localDay(now, instance.offsetAt(now))
-    fun at(epoch: Long) = strings.at(localDay(epoch, instance.offsetAt(epoch)), today, formatTime(epoch, instance.offsetAt(epoch)))
     fun duration(millis: Long) = formatDuration(millis, strings.h, strings.min)
+    val open = now < day.plannedEnd
+    val planMillis = day.planHours * HOUR
 
-    Text(
-        text = strings.goingOn(duration(elapsed)),
-        style = tokens.title,
-        color = tokens.foreground,
-        modifier = Modifier.testTag("$TAG:elapsed"),
-    )
-    Spacer(Modifier.height(4.dp))
-    Text(
-        text = if (elapsed >= goalMillis) strings.reached(duration(elapsed - goalMillis)) else strings.left(duration(goalMillis - elapsed)),
-        style = tokens.body,
-        color = if (elapsed >= goalMillis) tokens.success else tokens.foreground,
-        modifier = Modifier.testTag("$TAG:left"),
-    )
-    Text(
-        text = strings.startedAt(at(fast.start)) + " · " + strings.endsAt(at(fast.end)),
-        style = tokens.label,
-        color = tokens.muted,
-        modifier = Modifier.padding(top = 2.dp).testTag("$TAG:times"),
-    )
-    if (fast.meals > 0) {
-        Text(text = strings.meals(fast.meals), style = tokens.label, color = tokens.muted, modifier = Modifier.testTag("$TAG:meals"))
-    }
-    Spacer(Modifier.height(10.dp))
-    Progress((elapsed.toFloat() / goalMillis).coerceIn(0f, 1f))
-    Spacer(Modifier.height(16.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AppButton(
-            text = strings.ate,
-            onClick = instance::ate,
-            variant = ButtonVariant.Secondary,
-            modifier = Modifier.weight(1f).testTag("$TAG:ate"),
-        )
-        AppButton(
-            text = strings.finish,
-            onClick = instance::finish,
-            modifier = Modifier.weight(1f).testTag("$TAG:finish"),
-        )
-    }
-    if (!editing) {
-        AppButton(
-            text = strings.changeStart,
-            onClick = { editing = true },
-            variant = ButtonVariant.Ghost,
-            size = ButtonSize.Sm,
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("$TAG:change-start"),
-        )
-    } else {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        ) {
-            for ((label, minutes) in listOf("−1 ${strings.h}" to -60, "−15 ${strings.min}" to -15, "+15 ${strings.min}" to 15, "+1 ${strings.h}" to 60)) {
-                AppButton(
-                    text = label,
-                    onClick = { instance.shiftStart(minutes) },
-                    variant = ButtonVariant.Outline,
-                    size = ButtonSize.Sm,
-                    modifier = Modifier.weight(1f).testTag("$TAG:shift:$minutes"),
-                )
+    Panel {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Ring(
+                if (open) ((now - day.start).toFloat() / planMillis).coerceIn(0f, 1f) else 1f,
+                size = 200.dp,
+                stroke = 12.dp,
+                color = when {
+                    day.overrun -> Kit.colors.destructive
+                    open -> Kit.palette.brand
+                    else -> Kit.colors.success
+                },
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (open) {
+                        Text(strings.windowOpen, variant = TextVariant.Muted)
+                        Text(duration(day.plannedEnd - now), Modifier.testTag("$TAG:left"), variant = TextVariant.H3, textAlign = TextAlign.Center)
+                        Text(strings.ofPlan(day.planHours), variant = TextVariant.Muted)
+                    } else {
+                        Text(strings.fastingNow, variant = TextVariant.Muted)
+                        Text(duration(now - day.actualEnd), Modifier.testTag("$TAG:fasting"), variant = TextVariant.H3, textAlign = TextAlign.Center)
+                        Text(strings.windowClosed, variant = TextVariant.Muted)
+                    }
+                }
+            }
+            if (day.overrun) {
+                Text(strings.over(duration(day.over)), Modifier.testTag("$TAG:over"), color = Kit.colors.destructive)
             }
         }
-        AppButton(
-            text = strings.done,
-            onClick = { editing = false },
-            variant = ButtonVariant.Ghost,
-            size = ButtonSize.Sm,
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("$TAG:change-done"),
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FactRow(strings.started, at(instance, strings, day.start, now), Modifier.read("$TAG:started"))
+            FactRow(strings.planUntil, at(instance, strings, day.plannedEnd, now), Modifier.read("$TAG:plan-until"))
+            FactRow(
+                strings.actual,
+                duration(day.window),
+                Modifier.read("$TAG:actual"),
+                trailing = if (day.overrun) {
+                    { Text(duration(day.window), color = Kit.colors.destructive) }
+                } else {
+                    null
+                },
+            )
+            if (day.meals.isNotEmpty()) {
+                FactRow(strings.meals, strings.times(day.meals.size), Modifier.read("$TAG:meals"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (meal in day.meals) {
+                        Pill(formatTime(meal, instance.offsetAt(meal)), if (meal > day.plannedEnd) Tone.Danger else Tone.Neutral, icon = Lucide.Utensils)
+                    }
+                }
+            }
+        }
+        Button(
+            strings.ate,
+            instance::ate,
+            Modifier.fillMaxWidth().testTag("$TAG:ate"),
+            variant = if (open) ButtonVariant.Secondary else ButtonVariant.Default,
+            size = ButtonSize.Lg,
+            leadingIcon = Lucide.Plus,
         )
+        if (!editing) {
+            Button(strings.changeStart, { editing = true }, Modifier.fillMaxWidth().testTag("$TAG:change-start"), variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                for ((label, minutes) in listOf("−1 ${strings.h}" to -60, "−15 ${strings.min}" to -15, "+15 ${strings.min}" to 15, "+1 ${strings.h}" to 60)) {
+                    Button(label, { instance.shiftStart(minutes) }, Modifier.weight(1f).testTag("$TAG:shift:$minutes"), variant = ButtonVariant.Outline, size = ButtonSize.Sm)
+                }
+            }
+            Button(strings.done, { editing = false }, Modifier.fillMaxWidth().testTag("$TAG:change-done"), variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
+        }
     }
+    Panel(title = strings.plan) { PlanPicker(instance, strings) }
 }
 
+/** 2 · 4 · 6 · 8 · 10 h, or «Своё» with a stepper from 1 to 23 h (Q301). */
 @Composable
-private fun Progress(fraction: Float) {
-    val tokens = AppTheme
-    Box(modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(tokens.surface)) {
-        Box(modifier = Modifier.fillMaxWidth(fraction).height(8.dp).clip(RoundedCornerShape(4.dp)).background(tokens.primary))
+private fun PlanPicker(instance: FastingInstance, strings: FastingStrings) {
+    val plan by instance.plan.collectAsState()
+    var custom by remember { mutableStateOf(plan !in PlanHours) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (hours in PlanHours) {
+            Chip(
+                strings.hours(hours),
+                selected = !custom && hours == plan,
+                onClick = {
+                    custom = false
+                    instance.setPlan(hours)
+                },
+                modifier = Modifier.testTag("$TAG:plan:$hours"),
+            )
+        }
+        Chip(strings.custom, selected = custom, onClick = { custom = true }, modifier = Modifier.testTag("$TAG:plan:custom"))
+    }
+    if (custom) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            QtyStepper(plan, instance::setPlan, Modifier.testTag("$TAG:plan:stepper"), min = CustomHours.first, max = CustomHours.last)
+            Text(strings.h)
+        }
     }
 }
 
 /** Nothing on desktop and the web; a quiet line on a phone (D684). */
 @Composable
 private fun NotificationLine(instance: FastingInstance, strings: FastingStrings) {
-    val tokens = AppTheme
     val permission by instance.permission.collectAsState()
-    val current by instance.current.collectAsState()
-    when (permission) {
-        PushPermission.Blocked, PushPermission.Off -> if (current != null) {
-            Text(
-                text = strings.notificationsOff,
-                style = tokens.label,
-                color = tokens.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp)
-                    .clickable(role = Role.Button, onClick = instance::enableNotifications)
-                    .testTag("$TAG:notifications-off"),
-            )
-        }
-        PushPermission.Granted -> if (current != null) {
-            Text(
-                text = strings.notificationsOn,
-                style = tokens.label,
-                color = tokens.muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag("$TAG:notifications-on"),
-            )
-        }
-        else -> Unit
+    val (icon, text, tag) = when (permission) {
+        PushPermission.Blocked, PushPermission.Off -> Triple(Lucide.BellOff, strings.notificationsOff, "$TAG:notifications-off")
+        PushPermission.Granted -> Triple(Lucide.Bell, strings.notificationsOn, "$TAG:notifications-on")
+        else -> return
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (permission == PushPermission.Granted) Modifier else Modifier.kitClickable(onClick = instance::enableNotifications))
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(icon, null, size = 14.dp, tint = Kit.colors.mutedForeground)
+        Text(text, variant = TextVariant.Muted)
     }
 }
 
-@Composable
-private fun History(instance: FastingInstance, strings: FastingStrings) {
-    val tokens = AppTheme
-    val history by instance.history.collectAsState()
-    var selected by remember { mutableStateOf<String?>(null) }
-    val now by instance.now.collectAsState()
-    val today = localDay(now, instance.offsetAt(now))
+// -------------------------------------------------------------------- statistics
 
-    Text(
-        text = strings.history,
-        style = tokens.label,
-        color = tokens.muted,
-        modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 4.dp),
-    )
-    if (history.isEmpty()) {
-        Text(
-            text = strings.noHistory,
-            style = tokens.body,
-            color = tokens.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(20.dp).testTag("$TAG:no-history"),
+@Composable
+private fun StatsSection(instance: FastingInstance, strings: FastingStrings) {
+    val log by instance.log.collectAsState()
+    val now by instance.now.collectAsState()
+    val week = remember(log, now) { week(log, now, instance::offsetAt) }
+    fun duration(millis: Long) = formatDuration(millis, strings.h, strings.min)
+
+    Grid(columns = 2, gap = 12.dp, spans = listOf(1, 1, 2)) {
+        Stat(
+            strings.avgWindow,
+            duration(week.averageWindow),
+            Modifier.read("$TAG:stat:window"),
+            hint = if (week.averageOver > 0) strings.overOnAverage(duration(week.averageOver)) else null,
+            tone = if (week.averageOver > 0) Tone.Danger else Tone.Neutral,
         )
+        Stat(strings.avgFasting, duration(week.averageFasting), Modifier.read("$TAG:stat:fasting"))
+        Stat(
+            strings.daysOnPlan,
+            strings.of(week.onPlan, week.logged),
+            Modifier.read("$TAG:stat:on-plan"),
+            tone = if (week.logged > 0 && week.onPlan == week.logged) Tone.Success else Tone.Neutral,
+        )
+    }
+    Panel(title = strings.windowsChart, description = strings.windowsHint) {
+        WindowsChart(week, now, instance::offsetAt, strings, Modifier.testTag("$TAG:windows"))
+    }
+    Panel(title = strings.fastingChart) {
+        BarChart(
+            week.entries.map { (it?.fasting ?: 0L).toFloat() / HOUR },
+            week.days.map { strings.weekdays[weekday(it)] },
+            Modifier.testTag("$TAG:fasting-chart"),
+            height = 140.dp,
+            color = Kit.colors.success,
+            unit = " " + strings.h,
+        )
+    }
+    Logbook(instance, strings)
+}
+
+@Composable
+private fun Logbook(instance: FastingInstance, strings: FastingStrings) {
+    val log by instance.log.collectAsState()
+    val now by instance.now.collectAsState()
+    var selected by remember { mutableStateOf<String?>(null) }
+    fun duration(millis: Long) = formatDuration(millis, strings.h, strings.min)
+
+    if (log.isEmpty()) {
+        EmptyState(Lucide.NotebookPen, strings.emptyLog, strings.emptyLogHint, Modifier.testTag("$TAG:empty-log"))
         return
     }
-    Card {
-        history.forEachIndexed { index, record ->
-            if (index > 0) RowDivider()
-            fun at(epoch: Long) = strings.at(localDay(epoch, instance.offsetAt(epoch)), today, formatTime(epoch, instance.offsetAt(epoch)))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { selected = if (selected == record.id) null else record.id }
-                    .padding(vertical = 8.dp)
-                    .testTag("$TAG:record:$index"),
-            ) {
-                Text(text = "${at(record.firstStart)} → ${at(record.end)}", style = tokens.body, color = tokens.foreground)
-                val parts = buildList {
-                    add(formatDuration(record.duration, strings.h, strings.min) + if (record.reached) " ✓" else "")
-                    add(strings.goalOf(record.goalHours))
-                    if (record.meals > 0) add(strings.meals(record.meals))
-                }
-                Text(
-                    text = parts.joinToString(" · "),
-                    style = tokens.label,
-                    color = if (record.reached) tokens.success else tokens.muted,
-                    modifier = Modifier.testTag("$TAG:record:$index:summary"),
-                )
-                if (selected == record.id) {
-                    Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        AppButton(
-                            text = strings.deleteRecord,
-                            onClick = {
-                                selected = null
-                                instance.deleteRecord(record.id)
-                            },
-                            variant = ButtonVariant.Destructive,
-                            size = ButtonSize.Sm,
-                            modifier = Modifier.testTag("$TAG:record:$index:delete"),
-                        )
-                    }
-                }
+    ItemGroup(title = strings.logbook) {
+        log.forEachIndexed { index, day ->
+            if (index > 0) ItemSeparator()
+            val o = instance::offsetAt
+            val parts = buildList {
+                add(strings.planOf(day.planHours))
+                add(strings.actualOf(duration(day.window)))
+                add(strings.fastingOf(duration(day.fasting)))
+                if (day.meals.isNotEmpty()) add(strings.ateTimes(day.meals.size))
             }
+            Item(
+                strings.dayTitle(localDay(day.start, o(day.start))) + " · " +
+                    formatTime(day.start, o(day.start)) + "–" + formatTime(day.actualEnd, o(day.actualEnd)),
+                Modifier.testTag("$TAG:day:$index"),
+                description = parts.joinToString(" · "),
+                onClick = { selected = if (selected == day.id) null else day.id },
+                trailing = when {
+                    selected == day.id -> {
+                        {
+                            Button(
+                                strings.deleteDay,
+                                {
+                                    selected = null
+                                    instance.deleteDay(day.id)
+                                },
+                                Modifier.testTag("$TAG:day:$index:delete"),
+                                variant = ButtonVariant.Destructive,
+                                size = ButtonSize.Sm,
+                            )
+                        }
+                    }
+                    day.overrun -> { { Pill("+" + duration(day.over), Tone.Danger) } }
+                    day.plannedEnd <= now -> { { Pill(strings.onPlan, Tone.Success) } }
+                    else -> null
+                },
+            )
         }
     }
 }
 
-@Composable
-private fun Card(content: @Composable () -> Unit) {
-    val tokens = AppTheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(tokens.radius))
-            .background(tokens.background)
-            .padding(16.dp),
-    ) {
-        content()
-    }
-}
+private fun at(instance: FastingInstance, strings: FastingStrings, epoch: Long, now: Long): String =
+    strings.at(localDay(epoch, instance.offsetAt(epoch)), localDay(now, instance.offsetAt(now)), formatTime(epoch, instance.offsetAt(epoch)))
+
+/** A tag on a row that is read as one: its texts merged, as a screen reader says them. */
+private fun Modifier.read(tag: String): Modifier = semantics(mergeDescendants = true) {}.testTag(tag)

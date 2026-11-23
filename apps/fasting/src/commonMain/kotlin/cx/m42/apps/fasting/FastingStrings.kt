@@ -2,67 +2,117 @@ package cx.m42.apps.fasting
 
 /** The app's own words (D11). */
 internal interface FastingStrings {
-    val goal: String
-    val start: String
+    val today: String
+    val stats: String
+    val plan: String
+    val custom: String
+    val startEating: String
     val ate: String
-    val finish: String
     val changeStart: String
     val done: String
-    val history: String
-    val noHistory: String
-    val deleteRecord: String
+    val started: String
+    val planUntil: String
+    val actual: String
+    val meals: String
+    val windowOpen: String
+    val windowClosed: String
+    val fastingNow: String
+    val notStarted: String
+    val logbook: String
+    val emptyLog: String
+    val emptyLogHint: String
+    val deleteDay: String
+    val onPlan: String
+    val avgWindow: String
+    val avgFasting: String
+    val daysOnPlan: String
+    val windowsChart: String
+    val windowsHint: String
+    val fastingChart: String
+    val lastWeek: String
     val notificationsOff: String
     val notificationsOn: String
     val h: String
     val min: String
+    /** Monday first. */
+    val weekdays: List<String>
 
-    fun goalButton(hours: Int): String
-    fun goingOn(duration: String): String
-    fun reached(over: String): String
+    fun hours(n: Int): String
     fun left(duration: String): String
-    fun startedAt(time: String): String
-    fun endsAt(time: String): String
-    fun meals(n: Int): String
-    fun goalOf(hours: Int): String
+    fun ofPlan(hours: Int): String
+    fun over(duration: String): String
+    fun times(n: Int): String
+    fun of(a: Int, b: Int): String
+    fun overOnAverage(duration: String): String
+    fun fastingOf(duration: String): String
+    fun planOf(hours: Int): String
+    fun actualOf(duration: String): String
+    fun ateTimes(n: Int): String
 
     /** "today 20:00", "yesterday 20:00", "14.11 20:00". */
     fun at(day: Long, today: Long, time: String): String
 
+    /** "Mon 18.11". */
+    fun dayTitle(day: Long): String = "${weekdays[weekday(day)]} ${dayMonth(day)}"
+
     // The reminders, set in the language the app is in at the moment they are set.
     fun beforeTitle(): String
-    fun beforeBody(hours: Int, endTime: String): String
-    fun endTitle(hours: Int): String
-    fun endBody(startTime: String): String
+    fun beforeBody(endTime: String): String
+    fun endTitle(): String
+    fun endBody(hours: Int): String
 }
 
-private fun dayMonth(day: Long): String {
+internal fun dayMonth(day: Long): String {
     val (d, m) = dayAndMonth(day)
     return "${d.toString().padStart(2, '0')}.${m.toString().padStart(2, '0')}"
 }
 
 internal object FastingStringsEn : FastingStrings {
-    override val goal = "Goal"
-    override val start = "Started"
+    override val today = "Today"
+    override val stats = "Statistics"
+    override val plan = "Eating window"
+    override val custom = "Custom"
+    override val startEating = "Started eating"
     override val ate = "Ate"
-    override val finish = "Finished"
     override val changeStart = "Change the start"
     override val done = "Done"
-    override val history = "History"
-    override val noHistory = "Finished fasts will be here."
-    override val deleteRecord = "Delete"
+    override val started = "Started eating"
+    override val planUntil = "Window until"
+    override val actual = "Actual window"
+    override val meals = "Ate"
+    override val windowOpen = "Eating window"
+    override val windowClosed = "Window closed"
+    override val fastingNow = "Fasting"
+    override val notStarted = "Tap «Started eating» with the first meal of the day."
+    override val logbook = "Logbook"
+    override val emptyLog = "No days yet"
+    override val emptyLogHint = "Every «Started eating» makes a day here."
+    override val deleteDay = "Delete"
+    override val onPlan = "On plan"
+    override val avgWindow = "Window on average"
+    override val avgFasting = "Fasting a day"
+    override val daysOnPlan = "Days on plan"
+    override val windowsChart = "Eating windows"
+    override val windowsHint = "The frame is the plan; red is eating past it."
+    override val fastingChart = "Hours of fasting a day"
+    override val lastWeek = "over the last 7 days"
     override val notificationsOff = "Notifications are off — turn on"
-    override val notificationsOn = "A reminder an hour before the end, and at the end"
+    override val notificationsOn = "A reminder an hour before the window closes, and when it does"
     override val h = "h"
     override val min = "min"
+    override val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-    override fun goalButton(hours: Int) = "$hours h"
-    override fun goingOn(duration: String) = "Fasting for $duration"
-    override fun reached(over: String) = "Goal reached, +$over"
+    override fun hours(n: Int) = "$n h"
     override fun left(duration: String) = "$duration left"
-    override fun startedAt(time: String) = "Started: $time"
-    override fun endsAt(time: String) = "Ends: $time"
-    override fun meals(n: Int) = if (n == 1) "ate once" else "ate $n times"
-    override fun goalOf(hours: Int) = "goal $hours h"
+    override fun ofPlan(hours: Int) = "of $hours h"
+    override fun over(duration: String) = "+$duration over the plan"
+    override fun times(n: Int) = if (n == 1) "once" else "$n times"
+    override fun of(a: Int, b: Int) = "$a of $b"
+    override fun overOnAverage(duration: String) = "over by $duration on average"
+    override fun fastingOf(duration: String) = "fasting $duration"
+    override fun planOf(hours: Int) = "plan $hours h"
+    override fun actualOf(duration: String) = "actual $duration"
+    override fun ateTimes(n: Int) = "ate " + times(n)
 
     override fun at(day: Long, today: Long, time: String) = when (day) {
         today -> "today $time"
@@ -71,38 +121,61 @@ internal object FastingStringsEn : FastingStrings {
         else -> "${dayMonth(day)} $time"
     }
 
-    override fun beforeTitle() = "One hour left"
-    override fun beforeBody(hours: Int, endTime: String) = "The $hours h fast ends at $endTime"
-    override fun endTitle(hours: Int) = "Fasting: $hours h done"
-    override fun endBody(startTime: String) = "You can eat. Started $startTime"
+    override fun beforeTitle() = "One hour left to eat"
+    override fun beforeBody(endTime: String) = "The eating window closes at $endTime"
+    override fun endTitle() = "Eating window closed"
+    override fun endBody(hours: Int) = "$hours h are over — fasting starts"
 }
 
 internal object FastingStringsRu : FastingStrings {
-    override val goal = "Цель"
-    override val start = "Начал"
+    override val today = "Сегодня"
+    override val stats = "Статистика"
+    override val plan = "Окно питания"
+    override val custom = "Своё"
+    override val startEating = "Начал есть"
     override val ate = "Поел"
-    override val finish = "Закончил"
     override val changeStart = "Изменить начало"
     override val done = "Готово"
-    override val history = "История"
-    override val noHistory = "Здесь будут законченные голодания."
-    override val deleteRecord = "Удалить"
+    override val started = "Начал есть"
+    override val planUntil = "Окно до"
+    override val actual = "Фактическое окно"
+    override val meals = "Поел"
+    override val windowOpen = "Окно питания"
+    override val windowClosed = "Окно закрыто"
+    override val fastingNow = "Голодание"
+    override val notStarted = "Нажмите «Начал есть» с первой едой за день."
+    override val logbook = "Дневник"
+    override val emptyLog = "Дней пока нет"
+    override val emptyLogHint = "Каждое «Начал есть» — новый день в дневнике."
+    override val deleteDay = "Удалить"
+    override val onPlan = "В плане"
+    override val avgWindow = "Окно в среднем"
+    override val avgFasting = "Голодание в сутки"
+    override val daysOnPlan = "Дней в плане"
+    override val windowsChart = "Окна питания"
+    override val windowsHint = "Рамка — план, красным — еда сверх него."
+    override val fastingChart = "Часов голодания в сутки"
+    override val lastWeek = "за последние 7 дней"
     override val notificationsOff = "Уведомления выключены — включить"
-    override val notificationsOn = "Напомним за час до конца и в конце"
+    override val notificationsOn = "Напомним за час до закрытия окна и в момент закрытия"
     override val h = "ч"
     override val min = "мин"
+    override val weekdays = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
-    override fun goalButton(hours: Int) = "$hours ч"
-    override fun goingOn(duration: String) = "Идёт $duration"
-    override fun reached(over: String) = "Цель достигнута, +$over"
-    override fun left(duration: String) = "Осталось $duration"
-    override fun startedAt(time: String) = "Начало: $time"
-    override fun endsAt(time: String) = "Конец: $time"
-    override fun meals(n: Int): String {
+    override fun hours(n: Int) = "$n ч"
+    override fun left(duration: String) = "осталось $duration"
+    override fun ofPlan(hours: Int) = "из $hours ч"
+    override fun over(duration: String) = "+$duration сверх плана"
+    override fun times(n: Int): String {
         val word = if (n % 10 in 2..4 && n % 100 !in 12..14) "раза" else "раз"
-        return "поел $n $word"
+        return "$n $word"
     }
-    override fun goalOf(hours: Int) = "цель $hours ч"
+    override fun of(a: Int, b: Int) = "$a из $b"
+    override fun overOnAverage(duration: String) = "сверх плана в среднем на $duration"
+    override fun fastingOf(duration: String) = "голодание $duration"
+    override fun planOf(hours: Int) = "план $hours ч"
+    override fun actualOf(duration: String) = "факт $duration"
+    override fun ateTimes(n: Int) = "поел " + times(n)
 
     override fun at(day: Long, today: Long, time: String) = when (day) {
         today -> "сегодня $time"
@@ -111,10 +184,10 @@ internal object FastingStringsRu : FastingStrings {
         else -> "${dayMonth(day)} $time"
     }
 
-    override fun beforeTitle() = "Остался 1 час"
-    override fun beforeBody(hours: Int, endTime: String) = "Голодание $hours ч закончится в $endTime"
-    override fun endTitle(hours: Int) = "Голодание: $hours ч прошло"
-    override fun endBody(startTime: String) = "Можно есть. Начали $startTime"
+    override fun beforeTitle() = "Остался час, чтобы поесть"
+    override fun beforeBody(endTime: String) = "Окно питания закроется в $endTime"
+    override fun endTitle() = "Окно питания закрыто"
+    override fun endBody(hours: Int) = "$hours ч прошли — начинается голодание"
 }
 
 internal val FastingStringTables: Map<String, FastingStrings> = mapOf(

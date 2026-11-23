@@ -13,6 +13,7 @@ import cx.m42.superizer.testing.FakeReminders
 import cx.m42.superizer.testing.runAppTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -33,122 +34,172 @@ class FastingInstanceTest {
         idle()
     }
 
+    /** To [hour]:00 on the device's clock, [days] local days after today — whatever zone the test runs in. */
+    private fun AppTestScope<*>.at(hour: Int, days: Int = 1) {
+        val now = runtime.clock.now()
+        val off = localUtcOffsetMillis(now)
+        val target = (localDay(now, off) + days) * DAY + hour * HOUR - off
+        runtime.clock.advance(millis = target - now)
+        fasting.tick()
+        idle()
+    }
+
     private fun phone(reminders: FakeReminders): (FakeAppRuntime) -> Unit = { it.provide(Reminders.Key, reminders) }
 
     @Test
-    fun theDefaultGoalIsTwelveHoursAndNothingIsGoingOn() = runAppTest(FastingApp()) {
+    fun theDefaultWindowIsFourHoursAndTheLogIsEmpty() = runAppTest(FastingApp()) {
         assertShown("fasting:start")
-        assertShown("fasting:no-history")
-        assertAbsent("fasting:finish")
-        assertEquals(12, fasting.goal.value)
+        assertAbsent("fasting:ate")
+        assertAbsent("fasting:fasting")
+        assertEquals(4, fasting.plan.value)
         assertEquals(listOf("fasting"), runtime.analytics.screens)
+        click("sections:stats")
+        node("fasting:empty-log").performScrollTo()
+        assertShown("fasting:empty-log")
     }
 
     @Test
-    fun startedAteFinishedEndUpInTheHistory() = runAppTest(FastingApp()) {
-        click("fasting:goal:4")
+    fun aMealInTheWindowIsWrittenDownAndOnePastItStretchesTheDay() = runAppTest(FastingApp()) {
+        at(12)
         click("fasting:start")
-        val began = runtime.clock.now()
-        assertEquals(began, fasting.current.value?.start)
-        assertNotNull(runtime.storage.entries[FastingInstance.KEY_CURRENT])
+        val start = runtime.clock.now()
+        assertEquals(start, fasting.log.value.single().start)
 
+        wait(hours = 1)
+        node("fasting:left").assertTextEquals("3 ч")
+        tap("fasting:ate")
+        node("fasting:meals").assertTextContains("1 раз")
+        assertFalse(fasting.log.value.single().overrun)
+
+        // 16:00 the window closes; an hour later the fasting is an hour long.
+        wait(hours = 4)
+        node("fasting:fasting").assertTextEquals("1 ч")
+        assertAbsent("fasting:over")
+
+        // 17:00 ate again: the day is stretched to it.
+        tap("fasting:ate")
+        val day = fasting.log.value.single()
+        assertTrue(day.overrun)
+        assertEquals(HOUR, day.over)
+        assertEquals(5 * HOUR, day.window)
+        assertEquals(19 * HOUR, day.fasting)
+        node("fasting:over").assertTextEquals("+1 ч сверх плана")
+        node("fasting:fasting").assertTextEquals("0 мин")
+        node("fasting:actual").assertTextContains("5 ч")
+
+        click("sections:stats")
+        node("fasting:stat:on-plan").assertTextContains("0 из 1")
+        node("fasting:stat:fasting").assertTextContains("19 ч")
+        node("fasting:day:0").assertTextContains("план 4 ч · факт 5 ч · голодание 19 ч · поел 2 раза")
+        node("fasting:day:0").assertTextContains("+1 ч")
+    }
+
+    @Test
+    fun theNextDayStartsWithStartedEatingAndShowsTheNightsFasting() = runAppTest(FastingApp()) {
+        at(12)
+        click("fasting:start")
+        at(10)
+        assertNull(fasting.active())
+        assertShown("fasting:start")
+        // The window closed at 16:00; 18 hours since.
+        node("fasting:fasting").assertTextEquals("18 ч")
+        click("fasting:start")
+        assertEquals(2, fasting.log.value.size)
+        assertAbsent("fasting:start")
+    }
+
+    @Test
+    fun aWindowAcrossMidnightStaysOpenUntilItsPlanEnds() = runAppTest(FastingApp()) {
+        at(22)
+        click("fasting:start")
+        at(1)
+        assertNotNull(fasting.active())
+        tap("fasting:ate")
+        assertEquals(1, fasting.log.value.single().meals.size)
         wait(hours = 2)
-        node("fasting:elapsed").assertTextEquals("Идёт 2 ч")
-        node("fasting:left").assertTextEquals("Осталось 2 ч")
-
-        // Ate two hours in: the count starts again, the first start stays.
-        click("fasting:ate")
-        assertEquals(began, fasting.current.value?.firstStart)
-        assertEquals(runtime.clock.now(), fasting.current.value?.start)
-        node("fasting:elapsed").assertTextEquals("Идёт 0 мин")
-        node("fasting:meals").assertTextEquals("поел 1 раз")
-
-        wait(hours = 4, minutes = 30)
-        node("fasting:left").assertTextEquals("Цель достигнута, +30 мин")
-        tap("fasting:finish")
-
-        assertNull(fasting.current.value)
-        assertNull(runtime.storage.entries[FastingInstance.KEY_CURRENT])
-        val record = fasting.history.value.single()
-        assertEquals(began, record.firstStart)
-        assertEquals(4 * HOUR + 30 * MINUTE, record.duration)
-        assertTrue(record.reached)
-        node("fasting:record:0").assertTextContains("4 ч 30 мин ✓ · цель 4 ч · поел 1 раз")
+        assertNull(fasting.active())
         assertShown("fasting:start")
     }
 
     @Test
-    fun theNewestFastIsOnTopAndOneCanBeDeleted() = runAppTest(FastingApp()) {
+    fun aCustomWindowAndTheStartMovedBack() = runAppTest(FastingApp()) {
+        at(9)
+        click("fasting:plan:custom")
+        assertShown("fasting:plan:stepper")
+        fasting.setPlan(3)
+        idle()
         click("fasting:start")
-        wait(hours = 1)
-        tap("fasting:finish")
-        click("fasting:goal:24")
-        click("fasting:start")
-        wait(hours = 25)
-        tap("fasting:finish")
-        assertEquals(listOf(24, 12), fasting.history.value.map { it.goalHours })
+        assertEquals(3, fasting.log.value.single().planHours)
 
-        tap("fasting:record:1")
-        tap("fasting:record:1:delete")
-        assertEquals(listOf(24), fasting.history.value.map { it.goalHours })
-        assertTrue("\"goalHours\":12" !in runtime.storage.entries.getValue(FastingInstance.KEY_HISTORY))
-    }
-
-    @Test
-    fun theStartMovesBackButNotIntoTheFuture() = runAppTest(FastingApp()) {
-        click("fasting:start")
         val began = runtime.clock.now()
         tap("fasting:change-start")
         tap("fasting:shift:-60")
         tap("fasting:shift:-15")
-        assertEquals(began - 75 * MINUTE, fasting.current.value?.start)
-        assertEquals(began - 75 * MINUTE, fasting.current.value?.firstStart)
-        node("fasting:elapsed").assertTextEquals("Идёт 1 ч 15 мин")
+        assertEquals(began - 75 * MINUTE, fasting.log.value.single().start)
+        tap("fasting:shift:60")
+        tap("fasting:shift:60")
+        assertEquals(began, fasting.log.value.single().start)
 
-        tap("fasting:shift:60")
-        tap("fasting:shift:60")
-        assertEquals(began, fasting.current.value?.start)
+        // Today's window follows the plan.
+        tap("fasting:plan:6")
+        assertEquals(6, fasting.log.value.single().planHours)
     }
 
     @Test
-    fun theGoalAndTheFastSurviveARestart() {
+    fun aDayCanBeDeleted() = runAppTest(FastingApp()) {
+        at(12)
+        click("fasting:start")
+        at(12)
+        click("fasting:start")
+        click("sections:stats")
+        tap("fasting:day:1")
+        tap("fasting:day:1:delete")
+        assertEquals(1, fasting.log.value.size)
+    }
+
+    @Test
+    fun theLogAndThePlanSurviveARestartAndTheOldFastsAreGone() {
         lateinit var stored: Map<String, String>
         runAppTest(FastingApp()) {
-            click("fasting:goal:8")
+            click("fasting:plan:8")
             click("fasting:start")
             stored = runtime.storage.entries.toMap()
         }
-        runAppTest(FastingApp(), prepare = { runtime -> stored.forEach { (k, v) -> runtime.storage.entries[k] = v } }) {
-            assertEquals(8, fasting.goal.value)
-            assertEquals(8, fasting.current.value?.goalHours)
-            assertShown("fasting:finish")
+        val old = mapOf("current" to "{}", "history" to "[]", "goal" to "12")
+        runAppTest(FastingApp(), prepare = { runtime -> (stored + old).forEach { (k, v) -> runtime.storage.entries[k] = v } }) {
+            assertEquals(8, fasting.plan.value)
+            assertEquals(8, fasting.log.value.single().planHours)
+            assertShown("fasting:ate")
+            for (key in old.keys) assertNull(runtime.storage.entries[key])
         }
     }
 
     // ------------------------------------------------------------------ reminders
 
     @Test
-    fun aFastSetsAReminderAnHourBeforeAndOneAtTheEnd() {
+    fun anHourBeforeTheWindowClosesAndWhenItDoes() {
         val reminders = FakeReminders()
         runAppTest(FastingApp(), prepare = phone(reminders)) {
+            at(12)
             click("fasting:start")
-            val end = runtime.clock.now() + 12 * HOUR
+            val end = runtime.clock.now() + 4 * HOUR
             assertEquals(end - HOUR, reminders.waiting.getValue("before").atEpochMillis)
             assertEquals(end, reminders.waiting.getValue("end").atEpochMillis)
-            assertEquals("Голодание: 12 ч прошло", reminders.waiting.getValue("end").title)
+            assertEquals("Окно питания закрыто", reminders.waiting.getValue("end").title)
             assertShown("fasting:notifications-on")
 
-            // Ate: both move with the count.
-            wait(hours = 3)
-            click("fasting:ate")
-            assertEquals(runtime.clock.now() + 12 * HOUR, reminders.waiting.getValue("end").atEpochMillis)
+            // A meal inside the window moves nothing.
+            wait(hours = 1)
+            tap("fasting:ate")
+            assertEquals(end, reminders.waiting.getValue("end").atEpochMillis)
 
-            // A shorter goal with less than an hour left: only the one at the end.
-            wait(hours = 3, minutes = 30)
-            click("fasting:goal:4")
-            assertEquals(setOf("end"), reminders.waiting.keys)
+            // A longer window: both move.
+            tap("fasting:plan:6")
+            assertEquals(end + 2 * HOUR, reminders.waiting.getValue("end").atEpochMillis)
 
-            tap("fasting:finish")
+            // Closed: nothing waits, a meal past it sets nothing.
+            wait(hours = 6)
+            tap("fasting:ate")
             assertTrue(reminders.waiting.isEmpty())
         }
     }
@@ -157,12 +208,11 @@ class FastingInstanceTest {
     fun thePermissionIsAskedAtTheFirstStartAndARefusalStillTimes() {
         val reminders = FakeReminders(permission = PushPermission.Off, grantOnAsk = false)
         runAppTest(FastingApp(), prepare = phone(reminders)) {
-            assertAbsent("fasting:notifications-off")
             click("fasting:start")
             assertEquals(1, reminders.asked)
             assertTrue(reminders.waiting.isEmpty())
             assertShown("fasting:notifications-off")
-            assertNotNull(fasting.current.value)
+            assertNotNull(fasting.active())
         }
     }
 
@@ -170,9 +220,9 @@ class FastingInstanceTest {
     fun allowedAfterwardsTheRemindersAreSet() {
         val reminders = FakeReminders(permission = PushPermission.Off)
         runAppTest(FastingApp(), prepare = phone(reminders)) {
+            at(12)
             click("fasting:start")
             assertEquals(setOf("before", "end"), reminders.waiting.keys)
-            assertShown("fasting:notifications-on")
         }
     }
 
@@ -187,10 +237,10 @@ class FastingInstanceTest {
     fun theRemindersSpeakTheAppsLanguage() {
         val reminders = FakeReminders()
         runAppTest(FastingApp(), prepare = { phone(reminders)(it); it.locale.langTag.value = "en" }) {
+            at(12)
             click("fasting:start")
-            assertEquals("Fasting: 12 h done", reminders.waiting.getValue("end").title)
-            assertEquals("One hour left", reminders.waiting.getValue("before").title)
-            assertTrue(reminders.waiting.getValue("end").body.startsWith("You can eat. Started "))
+            assertEquals("Eating window closed", reminders.waiting.getValue("end").title)
+            assertEquals("One hour left to eat", reminders.waiting.getValue("before").title)
         }
     }
 }

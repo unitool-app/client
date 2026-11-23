@@ -145,8 +145,9 @@ private fun buildHost(
     register(DatesApp())
     // Named counters with plus and minus — levels in a board game. Public and offline, in the catalog.
     register(CountersApp())
-    // Intermittent fasting: started, ate, finished, and a reminder an hour before the end and at the
-    // end, shown by the phone itself (Superizer 0.9.0 Reminders; .ai-notes/done/fasting). In the catalog.
+    // Intermittent fasting as a logbook of eating windows: «Начал есть», «Поел» past the window
+    // stretches the day, a week as a sleep-style chart; reminders through Superizer Reminders
+    // (.ai-notes/fasting-log). In the catalog.
     register(FastingApp())
     // Morse code: the chart, a text as beeps, a key and practice; Latin, Russian, digits. The first
     // app drawn with Superizer's ui-kit (0.10.0+). Public and offline, in the catalog.
