@@ -3,7 +3,15 @@
 package cx.m42.apps.fasting
 
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollTo
 import cx.m42.superizer.push.PushPermission
 import cx.m42.superizer.runtime.Reminders
@@ -143,6 +151,64 @@ class FastingInstanceTest {
         // Today's window follows the plan.
         tap("fasting:plan:6")
         assertEquals(6, fasting.log.value.single().planHours)
+    }
+
+    /** Long press, «Указать время…», [time] typed. */
+    private fun AppTestScope<*>.typeTime(tag: String, time: String) {
+        node(tag).performScrollTo()
+        node(tag).performSemanticsAction(SemanticsActions.OnLongClick)
+        idle()
+        ui.onNodeWithText("Указать время…").performClick()
+        idle()
+        node("fasting:time").performTextReplacement(time)
+        idle()
+    }
+
+    @Test
+    fun aTapIsNowAndALongPressAsksForAnEarlierTime() = runAppTest(FastingApp()) {
+        at(14)
+        // Forgot to press at noon: started eating at 12:00, typed.
+        typeTime("fasting:start", "12:00")
+        ui.onNodeWithText("Сохранить").performClick()
+        idle()
+        val day = fasting.log.value.single()
+        assertEquals(runtime.clock.now() - 2 * HOUR, day.start)
+
+        // A meal at 13:15, typed as digits only.
+        typeTime("fasting:ate", "1315")
+        ui.onNodeWithText("Сохранить").performClick()
+        idle()
+        assertEquals(listOf(runtime.clock.now() - 45 * MINUTE), fasting.log.value.single().meals)
+
+        // A plain tap is now, and the meals stay in order.
+        tap("fasting:ate")
+        assertEquals(runtime.clock.now(), fasting.log.value.single().meals.last())
+
+        // Before the window opened: refused, Save stays off.
+        typeTime("fasting:ate", "11:00")
+        ui.onNodeWithText("Раньше, чем открылось окно (сегодня 12:00)").assertExists()
+        ui.onNodeWithText("Сохранить").assertIsNotEnabled()
+        ui.onNodeWithText("Отмена").performClick()
+        idle()
+        assertEquals(2, fasting.log.value.single().meals.size)
+    }
+
+    @Test
+    fun aRealLongPressOpensTheMenuAndItsNowIsATap() = runAppTest(FastingApp()) {
+        at(12)
+        node("fasting:start").performTouchInput { longClick() }
+        idle()
+        assertTrue(fasting.log.value.isEmpty(), "the long press itself does not start the day")
+        ui.onNodeWithText("Сейчас").performClick()
+        idle()
+        assertEquals(runtime.clock.now(), fasting.log.value.single().start)
+    }
+
+    @Test
+    fun aTimeStillAheadTodayIsYesterdays() {
+        val now = 10 * DAY + 9 * HOUR
+        assertEquals(10 * DAY + 8 * HOUR, lastAt(8 * 60, now) { 0 })
+        assertEquals(9 * DAY + 23 * HOUR, lastAt(23 * 60, now) { 0 })
     }
 
     @Test

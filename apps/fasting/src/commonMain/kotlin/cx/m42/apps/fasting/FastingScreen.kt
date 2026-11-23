@@ -20,12 +20,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.BellOff
 import com.composables.icons.lucide.ChartBar
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.NotebookPen
 import com.composables.icons.lucide.Plus
@@ -37,6 +48,12 @@ import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
 import cx.m42.superizer.kit.ButtonVariant
 import cx.m42.superizer.kit.Chip
+import cx.m42.superizer.kit.Dialog
+import cx.m42.superizer.kit.DialogActions
+import cx.m42.superizer.kit.Field
+import cx.m42.superizer.kit.Input
+import cx.m42.superizer.kit.Menu
+import cx.m42.superizer.kit.MenuItem
 import cx.m42.superizer.kit.EmptyState
 import cx.m42.superizer.kit.FactRow
 import cx.m42.superizer.kit.Grid
@@ -125,14 +142,17 @@ private fun TodaySection(instance: FastingInstance, strings: FastingStrings) {
         Fasting(instance, strings)
         Panel(title = strings.plan) {
             PlanPicker(instance, strings)
-            Button(
+            TimedButton(
                 strings.startEating,
-                instance::startEating,
-                Modifier.fillMaxWidth().testTag("$TAG:start"),
-                size = ButtonSize.Lg,
-                leadingIcon = Lucide.Utensils,
-            )
-            Text(strings.notStarted, variant = TextVariant.Muted)
+                Lucide.Utensils,
+                "$TAG:start",
+                ButtonVariant.Default,
+                instance,
+                strings,
+                strings.startedWhen,
+                instance::startProblem,
+            ) { at -> if (at == null) instance.startEating() else instance.startEating(at) }
+            Text(strings.notStarted + " " + strings.holdHint + ".", variant = TextVariant.Muted)
         }
     }
     NotificationLine(instance, strings)
@@ -211,14 +231,17 @@ private fun Window(instance: FastingInstance, strings: FastingStrings, day: Day)
                 }
             }
         }
-        Button(
+        TimedButton(
             strings.ate,
-            instance::ate,
-            Modifier.fillMaxWidth().testTag("$TAG:ate"),
-            variant = if (open) ButtonVariant.Secondary else ButtonVariant.Default,
-            size = ButtonSize.Lg,
-            leadingIcon = Lucide.Plus,
-        )
+            Lucide.Plus,
+            "$TAG:ate",
+            if (open) ButtonVariant.Secondary else ButtonVariant.Default,
+            instance,
+            strings,
+            strings.ateWhen,
+            instance::mealProblem,
+        ) { at -> if (at == null) instance.ate() else instance.ate(at) }
+        Text(strings.holdHint, Modifier.fillMaxWidth(), variant = TextVariant.Muted, textAlign = TextAlign.Center)
         if (!editing) {
             Button(strings.changeStart, { editing = true }, Modifier.fillMaxWidth().testTag("$TAG:change-start"), variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
         } else {
@@ -232,6 +255,129 @@ private fun Window(instance: FastingInstance, strings: FastingStrings, day: Day)
     }
     Panel(title = strings.plan) { PlanPicker(instance, strings) }
 }
+
+/**
+ * «Начал есть» and «Поел» (D709): a tap is now; a long press opens «Сейчас» and «Указать время…»,
+ * and the second asks for a time in the past — today's, or yesterday's if today's is still ahead.
+ * [onAt] gets null for now.
+ */
+@Composable
+private fun TimedButton(
+    text: String,
+    icon: ImageVector,
+    tag: String,
+    variant: ButtonVariant,
+    instance: FastingInstance,
+    strings: FastingStrings,
+    question: String,
+    problem: (Long) -> TimeProblem?,
+    onAt: (Long?) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    var typing by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        Button(
+            text,
+            { onAt(null) },
+            Modifier.fillMaxWidth().longPress(strings.pickTime) { menu = true }.testTag(tag),
+            variant = variant,
+            size = ButtonSize.Lg,
+            leadingIcon = icon,
+        )
+        Menu(menu, { menu = false }, alignEnd = false, width = 240.dp) {
+            MenuItem(strings.now, {
+                menu = false
+                onAt(null)
+            }, icon = Lucide.Clock)
+            MenuItem(strings.pickTime, {
+                menu = false
+                typing = true
+            }, icon = Lucide.History)
+        }
+    }
+    if (typing) {
+        TimeDialog(instance, strings, question, problem, onSave = {
+            typing = false
+            onAt(it)
+        }, onDismiss = { typing = false })
+    }
+}
+
+@Composable
+private fun TimeDialog(
+    instance: FastingInstance,
+    strings: FastingStrings,
+    title: String,
+    problem: (Long) -> TimeProblem?,
+    onSave: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val now = remember { instance.now.value }
+    val today = localDay(now, instance.offsetAt(now))
+    fun clock(t: Long) = formatTime(t, instance.offsetAt(t))
+    fun at(t: Long) = strings.at(localDay(t, instance.offsetAt(t)), today, clock(t))
+    var text by remember { mutableStateOf(clock(now)) }
+    val minute = parseClock(text)
+    val chosen = minute?.let { lastAt(it, now, instance::offsetAt) }
+    val error = when (val issue = if (chosen == null) TimeProblem.Unreadable else problem(chosen)) {
+        null -> null
+        TimeProblem.Unreadable -> strings.unreadable
+        is TimeProblem.BeforeStart -> strings.beforeStart(at(issue.start))
+        is TimeProblem.BeforeLastDay -> strings.beforeLastDay(at(issue.end))
+        is TimeProblem.AfterFirstMeal -> strings.beforeStart(at(issue.meal))
+    }
+    Dialog(
+        onDismiss,
+        title,
+        icon = Lucide.Clock,
+        footer = {
+            DialogActions(strings.save, { chosen?.let(onSave) }, strings.cancel, onDismiss, enabled = error == null)
+        },
+    ) {
+        Field(strings.timeLabel, description = chosen?.let { strings.willBe(at(it)) } ?: strings.timeHint, error = error) {
+            Input(
+                text,
+                { text = it.take(5) },
+                Modifier.fillMaxWidth().testTag("$TAG:time"),
+                placeholder = "13:30",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((label, minutes) in listOf("−15 ${strings.min}" to 15, "−30 ${strings.min}" to 30, "−1 ${strings.h}" to 60, "−2 ${strings.h}" to 120)) {
+                Chip(label, selected = false, onClick = { text = clock((chosen ?: now) - minutes * MINUTE) }, modifier = Modifier.testTag("$TAG:time:-$minutes"))
+            }
+        }
+    }
+}
+
+/**
+ * A long press on a kit [Button], which has none of its own: watched before the button sees the
+ * touch, and once it fires the rest of the touch is taken so the button does not click as well.
+ * Said to a screen reader as the button's long-click action, [label].
+ */
+private fun Modifier.longPress(label: String, action: () -> Unit): Modifier =
+    semantics {
+        onLongClick(label) {
+            action()
+            true
+        }
+    }.pointerInput(action) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                waitForUpOrCancellation(PointerEventPass.Initial)
+                true
+            }
+            if (released == null) {
+                action()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }
 
 /** 2 · 4 · 6 · 8 · 10 h, or «Своё» with a stepper from 1 to 23 h (Q301). */
 @Composable

@@ -129,3 +129,37 @@ internal enum class Section(val id: String) {
         fun byId(id: String): Section = entries.firstOrNull { it.id == id } ?: Today
     }
 }
+
+/** "13:30", "9:05", "1330", "13.30", "13" — minutes since midnight, or null. */
+internal fun parseClock(text: String): Int? {
+    val t = text.trim()
+    val (h, m) = when {
+        t.contains(':') || t.contains('.') || t.contains(' ') -> {
+            val parts = t.split(':', '.', ' ').filter { it.isNotEmpty() }
+            if (parts.size != 2) return null
+            parts[0] to parts[1]
+        }
+        t.length <= 2 -> t to "0"
+        t.length in 3..4 -> t.dropLast(2) to t.takeLast(2)
+        else -> return null
+    }
+    val hours = h.toIntOrNull() ?: return null
+    val minutes = m.toIntOrNull() ?: return null
+    if (hours !in 0..23 || minutes !in 0..59) return null
+    return hours * 60 + minutes
+}
+
+/** The last moment at [minuteOfDay] on the device's clock: today, or yesterday if today's is still ahead. */
+internal fun lastAt(minuteOfDay: Int, now: Long, offset: (Long) -> Long): Long {
+    val today = localDay(now, offset(now))
+    val candidate = today * DAY + minuteOfDay * MINUTE - offset(now)
+    return if (candidate > now) candidate - DAY else candidate
+}
+
+/** Why a time typed for «Начал есть» or «Поел» cannot be taken. */
+internal sealed interface TimeProblem {
+    data object Unreadable : TimeProblem
+    data class BeforeStart(val start: Long) : TimeProblem
+    data class AfterFirstMeal(val meal: Long) : TimeProblem
+    data class BeforeLastDay(val end: Long) : TimeProblem
+}

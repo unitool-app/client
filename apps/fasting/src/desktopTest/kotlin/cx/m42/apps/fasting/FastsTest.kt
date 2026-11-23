@@ -69,6 +69,20 @@ class FastsTest {
     }
 
     @Test
+    fun clockTimesAreReadInTheUsualWays() {
+        assertEquals(13 * 60 + 30, parseClock("13:30"))
+        assertEquals(9 * 60 + 5, parseClock(" 9:05 "))
+        assertEquals(13 * 60 + 30, parseClock("1330"))
+        assertEquals(9 * 60 + 5, parseClock("905"))
+        assertEquals(13 * 60 + 30, parseClock("13.30"))
+        assertEquals(13 * 60, parseClock("13"))
+        assertNull(parseClock("24:00"))
+        assertNull(parseClock("12:60"))
+        assertNull(parseClock("abc"))
+        assertNull(parseClock(""))
+    }
+
+    @Test
     fun russianCountsTimes() {
         assertEquals("1 раз", FastingStringsRu.times(1))
         assertEquals("3 раза", FastingStringsRu.times(3))

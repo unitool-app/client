@@ -32,6 +32,16 @@ internal interface FastingStrings {
     val lastWeek: String
     val notificationsOff: String
     val notificationsOn: String
+    val now: String
+    val pickTime: String
+    val ateWhen: String
+    val startedWhen: String
+    val timeLabel: String
+    val timeHint: String
+    val save: String
+    val cancel: String
+    val holdHint: String
+    val unreadable: String
     val h: String
     val min: String
     /** Monday first. */
@@ -46,6 +56,9 @@ internal interface FastingStrings {
     fun overOnAverage(duration: String): String
     fun fastingOf(duration: String): String
     fun planOf(hours: Int): String
+    fun beforeStart(time: String): String
+    fun beforeLastDay(time: String): String
+    fun willBe(at: String): String
     fun actualOf(duration: String): String
     fun ateTimes(n: Int): String
 
@@ -98,6 +111,19 @@ internal object FastingStringsEn : FastingStrings {
     override val lastWeek = "over the last 7 days"
     override val notificationsOff = "Notifications are off — turn on"
     override val notificationsOn = "A reminder an hour before the window closes, and when it does"
+    override val now = "Now"
+    override val pickTime = "Set the time…"
+    override val ateWhen = "When did you eat?"
+    override val startedWhen = "When did you start eating?"
+    override val timeLabel = "Time"
+    override val timeHint = "Today; if that time is still ahead — yesterday."
+    override val save = "Save"
+    override val cancel = "Cancel"
+    override val holdHint = "Hold the button to set an earlier time"
+    override val unreadable = "Type the time like 13:30"
+    override fun beforeStart(time: String) = "Earlier than the window started ($time)"
+    override fun beforeLastDay(time: String) = "Earlier than the last meal of the previous day ($time)"
+    override fun willBe(at: String) = "Will be written as $at"
     override val h = "h"
     override val min = "min"
     override val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -158,6 +184,19 @@ internal object FastingStringsRu : FastingStrings {
     override val lastWeek = "за последние 7 дней"
     override val notificationsOff = "Уведомления выключены — включить"
     override val notificationsOn = "Напомним за час до закрытия окна и в момент закрытия"
+    override val now = "Сейчас"
+    override val pickTime = "Указать время…"
+    override val ateWhen = "Во сколько поел?"
+    override val startedWhen = "Во сколько начал есть?"
+    override val timeLabel = "Время"
+    override val timeHint = "Сегодня; если это время ещё не наступило — вчера."
+    override val save = "Сохранить"
+    override val cancel = "Отмена"
+    override val holdHint = "Удерживайте кнопку, чтобы указать время раньше"
+    override val unreadable = "Введите время, например 13:30"
+    override fun beforeStart(time: String) = "Раньше, чем открылось окно ($time)"
+    override fun beforeLastDay(time: String) = "Раньше последней еды прошлого дня ($time)"
+    override fun willBe(at: String) = "Запишется как $at"
     override val h = "ч"
     override val min = "мин"
     override val weekdays = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")

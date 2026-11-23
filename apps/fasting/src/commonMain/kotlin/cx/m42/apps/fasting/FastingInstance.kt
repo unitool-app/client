@@ -98,11 +98,28 @@ internal class FastingInstance(
         if (today != null) replace(today.copy(planHours = hours)) else write()
     }
 
-    /** «Начал есть». The first time it also asks whether notifications may be shown (D684). */
-    fun startEating() {
+    /** What is wrong with starting the day at [at], or null if nothing. */
+    fun startProblem(at: Long): TimeProblem? {
+        val previous = _log.value.firstOrNull() ?: return null
+        return if (at <= previous.lastMeal) TimeProblem.BeforeLastDay(previous.lastMeal) else null
+    }
+
+    /** What is wrong with a meal at [at] for the open day, or null if nothing. */
+    fun mealProblem(at: Long): TimeProblem? {
+        val day = active() ?: return null
+        return if (at < day.start) TimeProblem.BeforeStart(day.start) else null
+    }
+
+    /**
+     * «Начал есть», now or — from the long press — at a time typed in the past (D709). The first
+     * time it also asks whether notifications may be shown (D684).
+     */
+    fun startEating(at: Long = runtime.clock.now()) {
         if (active() != null) return
         val now = runtime.clock.now()
-        val day = Day(id = Random.nextLong().toULong().toString(36), start = now, planHours = _plan.value)
+        val start = at.coerceAtMost(now)
+        if (startProblem(start) != null) return
+        val day = Day(id = Random.nextLong().toULong().toString(36), start = start, planHours = _plan.value)
         _log.value = listOf(day) + _log.value
         changed()
         runtime.analytics.event("fasting_start", mapOf("plan" to _plan.value.toString()))
@@ -115,11 +132,16 @@ internal class FastingInstance(
         }
     }
 
-    /** «Поел»: written down; after the window it stretches the day to this meal (Q302, Q303). */
-    fun ate() {
+    /**
+     * «Поел», now or at a time typed in the past (D709): written down; after the window it stretches
+     * the day to this meal (Q302, Q303).
+     */
+    fun ate(at: Long = runtime.clock.now()) {
         val day = active() ?: return
-        replace(day.copy(meals = day.meals + runtime.clock.now()))
-        runtime.analytics.event("fasting_ate", mapOf("over" to (runtime.clock.now() > day.plannedEnd).toString()))
+        val meal = at.coerceAtMost(runtime.clock.now())
+        if (mealProblem(meal) != null) return
+        replace(day.copy(meals = (day.meals + meal).sorted()))
+        runtime.analytics.event("fasting_ate", mapOf("over" to (meal > day.plannedEnd).toString(), "typed" to (at != runtime.clock.now()).toString()))
     }
 
     /** "Change the start" by [minutes] (D681), never into the future nor past a meal. */
