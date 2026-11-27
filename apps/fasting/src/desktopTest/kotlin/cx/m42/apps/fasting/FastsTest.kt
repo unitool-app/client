@@ -83,6 +83,23 @@ class FastsTest {
     }
 
     @Test
+    fun theTimeFieldPutsTheColonInAndRefusesWhatIsNoTime() {
+        assertEquals("1", maskClock("1", grew = true))
+        assertEquals("13:", maskClock("13", grew = true))
+        assertEquals("13", maskClock("13", grew = false), "a backspace takes the colon away")
+        assertEquals("13:3", maskClock("13:3", grew = true))
+        assertEquals("13:30", maskClock("13:30", grew = true))
+        assertEquals("13:30", maskClock("1330", grew = true))
+        assertEquals("09:", maskClock("9", grew = true), "3–9 can only be the hour")
+        assertEquals("09:05", maskClock("905", grew = true))
+        assertEquals("13:30", maskClock("13.30", grew = true))
+        assertNull(maskClock("24", grew = true))
+        assertNull(maskClock("12:6", grew = true))
+        assertNull(maskClock("13:300", grew = true))
+        assertEquals("", maskClock("", grew = false))
+    }
+
+    @Test
     fun russianCountsTimes() {
         assertEquals("1 раз", FastingStringsRu.times(1))
         assertEquals("3 раза", FastingStringsRu.times(3))

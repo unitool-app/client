@@ -1,5 +1,6 @@
 package cx.m42.unitool
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -7,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import cx.m42.superizer.ui.i18n.LocalDiagnosticsStrings
 import cx.m42.unitool.i18n.diagnosticsWords
 import cx.m42.unitool.security.KeyPromptSheet
@@ -271,7 +274,10 @@ private fun buildHost(
 public fun UnitoolApp(superizer: Superizer, security: UnitoolSecurity? = null) {
     val langTag by superizer.settings.langTag.collectAsState()
     CompositionLocalProvider(LocalDiagnosticsStrings provides diagnosticsWords(langTag)) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        // A tap on empty space puts the keyboard away (D710): a number pad on an iPhone has no key that
+        // closes it, and no page of any app does this itself. Buttons and fields take their taps first.
+        val focus = LocalFocusManager.current
+        Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }) {
             SuperizerShell(superizer)
             security?.let { KeyPromptSheet(it.prompts, langTag) }
         }

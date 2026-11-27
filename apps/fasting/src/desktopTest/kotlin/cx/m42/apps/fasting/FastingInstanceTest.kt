@@ -8,7 +8,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -191,6 +194,55 @@ class FastingInstanceTest {
         ui.onNodeWithText("Отмена").performClick()
         idle()
         assertEquals(2, fasting.log.value.single().meals.size)
+    }
+
+    @Test
+    fun theTimeFieldEmptiesOnATapAndTheDimFirstPutsTheKeyboardAway() = runAppTest(FastingApp()) {
+        at(14)
+        node("fasting:start").performScrollTo()
+        node("fasting:start").performSemanticsAction(SemanticsActions.OnLongClick)
+        idle()
+        ui.onNodeWithText("Указать время…").performClick()
+        idle()
+        val field = node("fasting:time")
+        field.assertTextEquals("14:00")
+
+        // A tap on the field gives it the focus and empties it (the old time stays as the placeholder).
+        field.performClick()
+        idle()
+        field.assertIsFocused()
+        field.assertTextEquals("")
+
+        // Digits only: the colon comes by itself, and four digits put the keyboard away.
+        field.performTextInput("1")
+        idle()
+        field.performTextInput("2")
+        idle()
+        field.assertTextEquals("12:")
+        field.performTextInput("7")
+        idle()
+        field.assertTextEquals("12:") // no minutes past 59
+        field.performTextInput("4")
+        idle()
+        field.performTextInput("5")
+        idle()
+        field.assertTextEquals("12:45")
+        field.assertIsNotFocused()
+        ui.onNodeWithText("Запишется как сегодня 12:45").assertExists()
+
+        // Focused again — the field takes the tap — and a tap on empty space puts the keyboard away;
+        // with nothing typed the time comes back.
+        field.performClick()
+        idle()
+        field.assertIsFocused()
+        field.assertTextEquals("")
+        ui.onNodeWithText("Время").performClick()
+        idle()
+        field.assertIsNotFocused()
+        field.assertTextEquals("12:45")
+        ui.onNodeWithText("Сохранить").performClick()
+        idle()
+        assertEquals(runtime.clock.now() - 75 * MINUTE, fasting.log.value.single().start)
     }
 
     @Test

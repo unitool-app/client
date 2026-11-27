@@ -163,3 +163,22 @@ internal sealed interface TimeProblem {
     data class AfterFirstMeal(val meal: Long) : TimeProblem
     data class BeforeLastDay(val end: Long) : TimeProblem
 }
+
+/**
+ * The time field's mask (D710): only digits are kept, at most four, shown as «HH:MM» with the colon
+ * put in by itself — after the second digit when [grew], so a backspace can take it away again. A
+ * first digit 3–9 is the hour itself («9» → «09:»). Null when [typed] cannot become a time (hour past
+ * 23, minutes past 59, a fifth digit): the field keeps what it had.
+ */
+internal fun maskClock(typed: String, grew: Boolean): String? {
+    var digits = typed.filter { it in '0'..'9' }
+    if (digits.isNotEmpty() && digits[0] in '3'..'9') digits = "0$digits"
+    if (digits.length > 4) return null
+    if (digits.length >= 2 && digits.take(2).toInt() > 23) return null
+    if (digits.length >= 3 && digits[2] > '5') return null
+    return when {
+        digits.length > 2 -> digits.take(2) + ":" + digits.drop(2)
+        digits.length == 2 && grew -> "$digits:"
+        else -> digits
+    }
+}

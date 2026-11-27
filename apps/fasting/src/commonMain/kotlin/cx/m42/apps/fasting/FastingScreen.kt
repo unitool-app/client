@@ -2,6 +2,22 @@
 
 package cx.m42.apps.fasting
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,7 +67,6 @@ import cx.m42.superizer.kit.Chip
 import cx.m42.superizer.kit.Dialog
 import cx.m42.superizer.kit.DialogActions
 import cx.m42.superizer.kit.Field
-import cx.m42.superizer.kit.Input
 import cx.m42.superizer.kit.Menu
 import cx.m42.superizer.kit.MenuItem
 import cx.m42.superizer.kit.EmptyState
@@ -317,39 +332,129 @@ private fun TimeDialog(
     fun clock(t: Long) = formatTime(t, instance.offsetAt(t))
     fun at(t: Long) = strings.at(localDay(t, instance.offsetAt(t)), today, clock(t))
     var text by remember { mutableStateOf(clock(now)) }
+    var focused by remember { mutableStateOf(false) }
+    // The sheet is a popup with a focus of its own: its manager is the one read inside it, not here.
+    val sheetFocus = remember { arrayOfNulls<FocusManager>(1) }
+    val putAway: () -> Unit = { sheetFocus[0]?.clearFocus() }
     val minute = parseClock(text)
     val chosen = minute?.let { lastAt(it, now, instance::offsetAt) }
     val error = when (val issue = if (chosen == null) TimeProblem.Unreadable else problem(chosen)) {
         null -> null
-        TimeProblem.Unreadable -> strings.unreadable
+        // Half typed is not an error yet; Save stays off all the same.
+        TimeProblem.Unreadable -> if (focused) null else strings.unreadable
         is TimeProblem.BeforeStart -> strings.beforeStart(at(issue.start))
         is TimeProblem.BeforeLastDay -> strings.beforeLastDay(at(issue.end))
         is TimeProblem.AfterFirstMeal -> strings.beforeStart(at(issue.meal))
     }
+    // The number pad of an iPhone has no key that closes it, so the dim and back first put the
+    // keyboard away and only then close the sheet (D710); «Отмена» closes it at once.
     Dialog(
-        onDismiss,
+        { if (focused) putAway() else onDismiss() },
         title,
         icon = Lucide.Clock,
         footer = {
-            DialogActions(strings.save, { chosen?.let(onSave) }, strings.cancel, onDismiss, enabled = error == null)
+            DialogActions(strings.save, { chosen?.let(onSave) }, strings.cancel, onDismiss, enabled = chosen != null && error == null)
         },
     ) {
-        Field(strings.timeLabel, description = chosen?.let { strings.willBe(at(it)) } ?: strings.timeHint, error = error) {
-            Input(
-                text,
-                { text = it.take(5) },
-                Modifier.fillMaxWidth().testTag("$TAG:time"),
-                placeholder = "13:30",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((label, minutes) in listOf("−15 ${strings.min}" to 15, "−30 ${strings.min}" to 30, "−1 ${strings.h}" to 60, "−2 ${strings.h}" to 120)) {
-                Chip(label, selected = false, onClick = { text = clock((chosen ?: now) - minutes * MINUTE) }, modifier = Modifier.testTag("$TAG:time:-$minutes"))
+        sheetFocus[0] = LocalFocusManager.current
+        Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { putAway() } }, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Field(strings.timeLabel, description = chosen?.let { strings.willBe(at(it)) } ?: strings.timeHint, error = error) {
+                TimeInput(
+                    text,
+                    { text = it },
+                    onFocus = { focused = it },
+                    onClose = putAway,
+                    Modifier.fillMaxWidth().testTag("$TAG:time"),
+                    isInvalid = error != null,
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((label, minutes) in listOf("−15 ${strings.min}" to 15, "−30 ${strings.min}" to 30, "−1 ${strings.h}" to 60, "−2 ${strings.h}" to 120)) {
+                    Chip(label, selected = false, onClick = {
+                        putAway()
+                        text = clock((chosen ?: now) - minutes * MINUTE)
+                    }, modifier = Modifier.testTag("$TAG:time:-$minutes"))
+                }
             }
         }
     }
 }
+
+/**
+ * A time as «HH:MM» (D710): digits only, the colon put in by itself ([maskClock]), the cursor always
+ * at the end. A tap empties it for a new time — the old one stays as the placeholder and comes back if
+ * nothing readable was typed. Four digits typed close the keyboard; Done on the keyboard does too.
+ * Drawn like the kit's [Input], which takes neither a cursor nor a mask.
+ */
+@Composable
+private fun TimeInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocus: (Boolean) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    isInvalid: Boolean = false,
+) {
+    val c = Kit.colors
+    val shape = Kit.shapes.md
+    var focused by remember { mutableStateOf(false) }
+    var before by remember { mutableStateOf(value) }
+    // The focus is lost from inside onValueChange, before a new value is composed: read the latest.
+    val latest = remember { arrayOf(value) }
+    latest[0] = value
+    val style = Kit.typography.p.copy(color = c.foreground)
+    BasicTextField(
+        value = TextFieldValue(value, TextRange(value.length)),
+        onValueChange = { typed ->
+            // Only typing counts: a tap moving the cursor sends the text unchanged, and the tap that
+            // focused the field sends the time it showed before it was emptied — taken as four digits,
+            // that would put the keyboard straight away again.
+            if (typed.text == latest[0] || (latest[0].isEmpty() && typed.text == before)) return@BasicTextField
+            val masked = maskClock(typed.text, grew = typed.text.length > value.length) ?: return@BasicTextField
+            latest[0] = masked
+            onValueChange(masked)
+            if (masked.length == 5) onClose()
+        },
+        modifier = modifier
+            .onFocusChanged { state ->
+                if (state.isFocused == focused) return@onFocusChanged
+                focused = state.isFocused
+                if (focused) {
+                    before = latest[0]
+                    latest[0] = ""
+                    onValueChange("")
+                } else {
+                    val minute = parseClock(latest[0])
+                    onValueChange(if (minute == null) before else formatMinute(minute))
+                }
+                onFocus(focused)
+            },
+        textStyle = style,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onClose() }),
+        cursorBrush = SolidColor(c.foreground),
+        decorationBox = { field ->
+            Box(
+                Modifier
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(shape)
+                    .background(c.background)
+                    .border(if (focused) 2.dp else 1.dp, if (isInvalid) c.destructive else if (focused) c.ring else c.input, shape)
+                    .padding(horizontal = Kit.spacing.md, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(before.ifEmpty { "13:30" }, Modifier.clearAndSetSemantics {}, variant = TextVariant.Muted)
+                }
+                field()
+            }
+        },
+    )
+}
+
+private fun formatMinute(minute: Int): String =
+    "${(minute / 60).toString().padStart(2, '0')}:${(minute % 60).toString().padStart(2, '0')}"
 
 /**
  * A long press on a kit [Button], which has none of its own: watched before the button sees the
