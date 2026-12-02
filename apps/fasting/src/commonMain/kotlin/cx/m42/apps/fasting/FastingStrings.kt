@@ -48,6 +48,8 @@ internal interface FastingStrings {
     val weekdays: List<String>
 
     fun hours(n: Int): String
+    /** «Plan for today»: [eat] hours of eating, [fast] of fasting; [range] is the window's clock span once it has started. */
+    fun todaysPlan(eat: Int, fast: Int, range: String?): String
     fun left(duration: String): String
     fun ofPlan(hours: Int): String
     fun over(duration: String): String
@@ -129,6 +131,8 @@ internal object FastingStringsEn : FastingStrings {
     override val weekdays = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
     override fun hours(n: Int) = "$n h"
+    override fun todaysPlan(eat: Int, fast: Int, range: String?) =
+        "Plan for today: eat for $eat h" + (range?.let { " ($it)" } ?: "") + ", then fast for $fast h"
     override fun left(duration: String) = "$duration left"
     override fun ofPlan(hours: Int) = "of $hours h"
     override fun over(duration: String) = "+$duration over the plan"
@@ -202,6 +206,8 @@ internal object FastingStringsRu : FastingStrings {
     override val weekdays = listOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")
 
     override fun hours(n: Int) = "$n ч"
+    override fun todaysPlan(eat: Int, fast: Int, range: String?) =
+        "План на сегодня: есть $eat ч" + (range?.let { " ($it)" } ?: "") + ", затем голодать $fast ч"
     override fun left(duration: String) = "осталось $duration"
     override fun ofPlan(hours: Int) = "из $hours ч"
     override fun over(duration: String) = "+$duration сверх плана"

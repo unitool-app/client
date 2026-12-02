@@ -509,6 +509,11 @@ private fun PlanPicker(instance: FastingInstance, strings: FastingStrings) {
             Text(strings.h)
         }
     }
+    // What the chosen interval means for today (D711): eating plan and the fasting that follows.
+    instance.log.collectAsState().value
+    val day = instance.active()
+    val range = day?.let { formatTime(it.start, instance.offsetAt(it.start)) + "–" + formatTime(it.plannedEnd, instance.offsetAt(it.plannedEnd)) }
+    Text(strings.todaysPlan(plan, 24 - plan, range), Modifier.testTag("$TAG:plan-line"), variant = TextVariant.Muted)
 }
 
 /** Nothing on desktop and the web; a quiet line on a phone (D684). */

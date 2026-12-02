@@ -246,6 +246,17 @@ class FastingInstanceTest {
     }
 
     @Test
+    fun theChosenIntervalIsSpelledOutAsTodaysPlan() = runAppTest(FastingApp()) {
+        at(12)
+        tap("fasting:plan:4")
+        node("fasting:plan-line").assertTextEquals("План на сегодня: есть 4 ч, затем голодать 20 ч")
+        click("fasting:start")
+        node("fasting:plan-line").assertTextEquals("План на сегодня: есть 4 ч (12:00–16:00), затем голодать 20 ч")
+        tap("fasting:plan:6")
+        node("fasting:plan-line").assertTextEquals("План на сегодня: есть 6 ч (12:00–18:00), затем голодать 18 ч")
+    }
+
+    @Test
     fun aRealLongPressOpensTheMenuAndItsNowIsATap() = runAppTest(FastingApp()) {
         at(12)
         node("fasting:start").performTouchInput { longClick() }
