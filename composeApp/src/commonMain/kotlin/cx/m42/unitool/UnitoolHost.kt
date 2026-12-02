@@ -43,6 +43,12 @@ import cx.m42.superizer.host.build
 import cx.m42.superizer.host.platform.currentPlatform
 import cx.m42.superizer.runtime.HostInfo
 import cx.m42.superizer.ui.shell.SuperizerShell
+import cx.m42.superizer.ui.shell.ShellLayout
+import cx.m42.superizer.kit.kitTypography
+import cx.m42.unitool.home.RecentApps
+import cx.m42.unitool.home.unitoolChrome
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import cx.m42.unitool.premium.PremiumOffer
 import cx.m42.unitool.security.UnitoolSecurity
 import cx.m42.unitool.settings.HostTools
@@ -278,7 +284,12 @@ public fun UnitoolApp(superizer: Superizer, security: UnitoolSecurity? = null) {
         // closes it, and no page of any app does this itself. Buttons and fields take their taps first.
         val focus = LocalFocusManager.current
         Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }) {
-            SuperizerShell(superizer)
+            // Unitool's own Home over the adaptive shell (.ai-notes/home-recent): the «Недавние» row,
+            // cards with what each app is for; a bottom bar on a phone, a rail or a sidebar wider.
+            val recent = remember { RecentApps() }
+            LaunchedEffect(superizer) { recent.follow(superizer) }
+            val chrome = remember(superizer) { unitoolChrome(superizer, recent) }
+            SuperizerShell(superizer, Modifier, false, ShellLayout.Adaptive, kitTypography(), chrome)
             security?.let { KeyPromptSheet(it.prompts, langTag) }
         }
     }

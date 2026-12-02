@@ -65,8 +65,6 @@ class BackupScreenTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.openBackup() {
-        onNodeWithContentDescription("Open menu").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Settings").performClick()
         waitForIdle()
         tap("backup:open")

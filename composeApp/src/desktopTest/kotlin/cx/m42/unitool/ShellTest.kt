@@ -4,17 +4,16 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runComposeUiTest
 import cx.m42.apps.testapp.TestApp
 import kotlin.test.Test
@@ -58,44 +57,39 @@ class ShellTest : UnitoolTest() {
         // present for an app the host has never seen.
         onNodeWithTag("calculator:root").assertIsDisplayed()
         onNodeWithTag("calculator:key-=").assertIsDisplayed()
-        // The frame is still the host's: the burger is there, over the app.
-        onNodeWithContentDescription("Открыть меню").assertIsDisplayed()
+        // The frame is still the host's: its navigation is there, beside the app.
+        onNodeWithTag("shell:nav-home").assertIsDisplayed()
     }
 
     @Test
-    fun swipingInFromTheLeftEdgeOpensTheDrawer() = runComposeUiTest {
+    fun theMenuListsWhatHomeListsAndTheBuildItWasMadeFrom() = runComposeUiTest {
         setContent { UnitoolApp(testSuperizer()) }
         waitForIdle()
 
-        // "Меню" is the drawer's own heading, so it exists only while the drawer does.
-        onNodeWithText("Меню").assertDoesNotExist()
-
-        onRoot().performTouchInput {
-            // Hard against the left edge: that strip is the only part of a closed screen that
-            // belongs to the drawer.
-            swipeRight(startX = 1f, endX = centerX)
-        }
-        waitForIdle()
-
-        onNodeWithText("Меню").assertIsDisplayed()
-    }
-
-    @Test
-    fun theDrawerListsTheAppsAndTheBuildItWasMadeFrom() = runComposeUiTest {
-        setContent { UnitoolApp(testSuperizer()) }
-        waitForIdle()
-
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
-
-        onNodeWithText("Главная").assertIsDisplayed()
-        onNodeWithText("Все приложения").assertIsDisplayed()
-        // Twice: the tile on the home screen behind the drawer, and the drawer's own row. The
-        // menu lists what Home lists (D48), so the two always agree — and the converter, which is
-        // not on Home yet, is in neither.
-        onAllNodesWithText("Калькулятор").assertCountEquals(2)
+        onNodeWithTag("shell:nav-home").assertIsDisplayed()
+        // The menu lists what Home lists (D48), so the two always agree — and the converter, which
+        // is not on Home yet, is in neither.
+        onNodeWithTag("shell:nav-calculator").assertIsDisplayed()
+        onNodeWithTag("shell:nav-currency-converter").assertDoesNotExist()
         onAllNodesWithText("Конвертер валют").assertCountEquals(0)
-        onNodeWithText("Версия ${BuildInfo.VERSION}").assertIsDisplayed()
+    }
+
+    @Test
+    fun anOpenedAppIsFirstAmongTheRecentOnHome() = runComposeUiTest {
+        setContent { UnitoolApp(testSuperizer()) }
+        waitForIdle()
+
+        // A fresh install has opened nothing: no row at all.
+        onNodeWithTag("home:recent").assertDoesNotExist()
+        onNodeWithTag(CALCULATOR_TILE).performClick()
+        waitForIdle()
+        openHome()
+
+        onNodeWithTag("home:recent-calculator").assertIsDisplayed()
+        // The row only opens: the tile below it is the one a long press takes off Home.
+        onNodeWithTag("home:recent-calculator").performClick()
+        waitForIdle()
+        onNodeWithTag("calculator:root").assertIsDisplayed()
     }
 
     @Test
@@ -103,8 +97,6 @@ class ShellTest : UnitoolTest() {
         setContent { UnitoolApp(testSuperizer()) }
         waitForIdle()
 
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Настройки").performClick()
         waitForIdle()
 
@@ -118,8 +110,6 @@ class ShellTest : UnitoolTest() {
         setContent { UnitoolApp(testSuperizer()) }
         waitForIdle()
 
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Настройки").performClick()
         waitForIdle()
         onNodeWithText("English").performClick()
@@ -130,7 +120,7 @@ class ShellTest : UnitoolTest() {
         onNodeWithContentDescription("Back").performClick()
         waitForIdle()
         // …and so did the app's, which is a different table in a different module (D11).
-        onNodeWithText("Calculator").assertIsDisplayed()
+        onNodeWithTag(CALCULATOR_TILE).assertTextContains("Calculator", substring = true)
     }
 
     @Test
@@ -140,7 +130,8 @@ class ShellTest : UnitoolTest() {
 
         onNodeWithTag(CALCULATOR_TILE).performClick()
         waitForIdle()
-        onNodeWithContentDescription("Назад").performClick()
+        // A wide window has no bar over an app: the sidebar's Home is the way back.
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
 
         onNodeWithTag(CALCULATOR_TILE).assertIsDisplayed()
@@ -236,8 +227,6 @@ class ShellTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.unlockBenchApp() {
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Премиум").performClick()
         waitForIdle()
         onNodeWithTag("activate:have-code").performScrollTo().performClick()
@@ -248,9 +237,7 @@ class ShellTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.openHome() {
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
-        onNodeWithText("Главная").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
     }
 

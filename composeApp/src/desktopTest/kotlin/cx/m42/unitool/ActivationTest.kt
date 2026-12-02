@@ -154,16 +154,13 @@ class ActivationTest : UnitoolTest() {
         onNodeWithTag("secret-test:root").assertIsDisplayed()
         onNodeWithTag("secret-test:visits").assertTextEquals("Визит 1")
 
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
-        onNodeWithText("Главная").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         onNodeWithTag("home:tile-secret-test").assertDoesNotExist()
-        // The menu from Home, where nothing behind it is the app's own title bar.
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
+        // Not in the menu, not among the recent apps on Home, not in the catalog.
         onNodeWithText("Секретное приложение").assertDoesNotExist()
-        onNodeWithText("Все приложения").performClick()
+        onNodeWithTag("home:recent-secret-test").assertDoesNotExist()
+        onNodeWithTag("home:add").performScrollTo().performClick()
         waitForIdle()
         onNodeWithTag("catalog:row-secret-test").assertDoesNotExist()
         onNodeWithTag("catalog:row-calculator").assertIsDisplayed()
@@ -217,7 +214,8 @@ class ActivationTest : UnitoolTest() {
     }
 
     private fun androidx.compose.ui.test.ComposeUiTest.openActivate() {
-        onNodeWithContentDescription("Открыть меню").performClick()
+        // Activate is a door of Home's (and of a wide window's sidebar).
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         // A debug host puts the Premium offer in front of the code; a release host has no offer, and
         // its Activate is the library's own, with the code field straight away.

@@ -239,10 +239,13 @@ class Screenshots {
      */
     private val screens: List<Screen> = listOf(
         Screen("01-home") {},
-        Screen("02-menu") { tapIcon("Открыть меню") },
+        // Home after the calculator was opened: the «Недавние» row over the cards (.ai-notes/home-recent).
+        Screen("02-recent") {
+            tapTag(CALCULATOR_TILE)
+            tapTag("shell:nav-home")
+        },
         Screen("03-calculator") { tapTag(CALCULATOR_TILE) },
         Screen("04-calculator-scientific") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
             tapTag("activate:have-code")
             typeInto("activate:promo", "SCI")
@@ -260,26 +263,21 @@ class Screenshots {
         },
         Screen("06-converter-offline", offline = true) { addConverter(); tapTag(CONVERTER_TILE) },
         Screen("07-activate") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
         },
         Screen("08-settings") {
-            tapIcon("Открыть меню")
             tapIcon("Настройки")
         },
         Screen("09-settings-en", lang = "en") {
-            tapIcon("Open menu")
             tapIcon("Settings")
         },
         Screen("10-service-menu") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
             tapTag("activate:have-code")
             typeInto("activate:promo", SERVICE_CODE)
             tapTag("activate:apply")
         },
         Screen("11-test-app") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
             tapTag("activate:have-code")
             typeInto("activate:promo", cx.m42.apps.testapp.TestApp.PROMO_CODE)
@@ -351,7 +349,6 @@ class Screenshots {
             addTwoFa(TwoFaLinks.first())
         },
         Screen("25-settings-protection") {
-            tapIcon("Открыть меню")
             tapIcon("Настройки")
             tapTag("settings:lock-now")
         },
@@ -398,7 +395,6 @@ class Screenshots {
             tapTag("backup:find-keys")
         },
         Screen("41-ssh-keys-en", lang = "en", kind = HostKind.Phone(PhoneKeys)) {
-            tapIcon("Open menu")
             tapIcon("Premium")
             tapTag("activate:have-code")
             typeInto("activate:promo", "{ssh-keys}")
@@ -406,7 +402,6 @@ class Screenshots {
         },
         // done/idea/09: the secret app, opened by its code — and the Activate screen with the camera button.
         Screen("43-secret-app") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
             tapTag("activate:have-code")
             typeInto("activate:promo", cx.m42.apps.testapp.SecretTestApp.PROMO_CODE)
@@ -414,12 +409,10 @@ class Screenshots {
         },
         // .ai-notes/site/02: Settings → Website, and the question the phone asks before a browser is signed in.
         Screen("45-website-en", lang = "en") {
-            tapIcon("Open menu")
             tapIcon("Settings")
             scroll("web:browsers")
         },
         Screen("46-website-confirm-en", lang = "en") {
-            tapIcon("Open menu")
             tapIcon("Settings")
             tapTag("web:paste")
             typeInto("web:link", WEBSITE_LINK)
@@ -427,7 +420,6 @@ class Screenshots {
         },
         // A purchase on the Premium mock-up: the store's kind of alert, since nothing is sold yet.
         Screen("44-premium-failed") {
-            tapIcon("Открыть меню")
             tapIcon("Премиум")
             tapTag("premium:subscribe")
         },
@@ -468,13 +460,11 @@ class Screenshots {
     )
 
     private fun DriveScope.openSettings() {
-        tapIcon("Открыть меню")
         tapIcon("Настройки")
     }
 
     /** The SSH keys screen, which only its promo code opens (done/idea/09). */
     private fun DriveScope.openKeys() {
-        tapIcon("Открыть меню")
         tapIcon("Премиум")
         tapTag("activate:have-code")
         typeInto("activate:promo", "{ssh-keys}")

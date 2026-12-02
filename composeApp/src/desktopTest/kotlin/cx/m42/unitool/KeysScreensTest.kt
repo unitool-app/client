@@ -85,7 +85,7 @@ class KeysScreensTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.openSettings() {
-        onNodeWithContentDescription("Open menu").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         onNodeWithContentDescription("Settings").performClick()
         waitForIdle()
@@ -93,7 +93,7 @@ class KeysScreensTest : UnitoolTest() {
 
     /** SSH keys are not in Settings: their promo code opens them (done/idea/09). */
     private fun ComposeUiTest.openKeys() {
-        onNodeWithContentDescription("Open menu").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         onNodeWithContentDescription("Premium").performClick()
         waitForIdle()

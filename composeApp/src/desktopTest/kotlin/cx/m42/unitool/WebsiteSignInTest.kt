@@ -108,8 +108,6 @@ class WebsiteSignInTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.openWebsite() {
-        onNodeWithContentDescription("Open menu").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Settings").performClick()
         waitForIdle()
     }

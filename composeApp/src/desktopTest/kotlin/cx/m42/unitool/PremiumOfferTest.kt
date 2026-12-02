@@ -36,8 +36,6 @@ class PremiumOfferTest : UnitoolTest() {
     fun theOfferSitsAboveThePromoCodeAndSellsNothingYet() = runComposeUiTest {
         setContent { UnitoolApp(testSuperizer()) }
         waitForIdle()
-        onNodeWithContentDescription("Открыть меню").performClick()
-        waitForIdle()
         onNodeWithContentDescription("Премиум").performClick()
         waitForIdle()
         // The drawer's door was a star called Premium, and the bar says the same.
@@ -91,8 +89,6 @@ class PremiumOfferTest : UnitoolTest() {
         // A mock-up that cannot sell is not shown in a release (UnitoolHost): Play reads a
         // subscription that always fails as a misleading claim. The drawer has Activate again.
         setContent { UnitoolApp(testSuperizer(debug = false)) }
-        waitForIdle()
-        onNodeWithContentDescription("Открыть меню").performClick()
         waitForIdle()
         onNodeWithContentDescription("Премиум").assertDoesNotExist()
         onNodeWithContentDescription("Активировать").performClick()

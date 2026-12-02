@@ -57,8 +57,6 @@ class KeyLevelChoiceTest : UnitoolTest() {
     private fun ComposeUiTest.open(keys: FakeKeys) {
         setContent { UnitoolApp(host(keys), null) }
         waitForIdle()
-        onNodeWithContentDescription("Open menu").performClick()
-        waitForIdle()
         // SSH keys are not in Settings: their promo code opens them (done/idea/09).
         onNodeWithContentDescription("Premium").performClick()
         waitForIdle()

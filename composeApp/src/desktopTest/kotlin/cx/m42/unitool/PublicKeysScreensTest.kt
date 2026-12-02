@@ -99,7 +99,7 @@ class PublicKeysScreensTest : UnitoolTest() {
     }
 
     private fun ComposeUiTest.openKeys() {
-        onNodeWithContentDescription("Open menu").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         onNodeWithContentDescription("Premium").performClick()
         waitForIdle()
@@ -159,7 +159,7 @@ class PublicKeysScreensTest : UnitoolTest() {
         onNodeWithTag("known-add:problem").assertTextContains("Already saved as “Ivan's phone”", substring = true)
 
         // Settings → Backup: the saved key ticked, no GitHub at all.
-        onNodeWithContentDescription("Open menu").performClick()
+        onNodeWithTag("shell:nav-home").performClick()
         waitForIdle()
         onNodeWithContentDescription("Settings").performClick()
         waitForIdle()
