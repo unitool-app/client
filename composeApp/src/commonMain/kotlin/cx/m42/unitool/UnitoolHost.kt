@@ -42,7 +42,9 @@ import cx.m42.superizer.host.activation.HashedPromoCodes
 import cx.m42.superizer.host.build
 import cx.m42.superizer.host.platform.currentPlatform
 import cx.m42.superizer.runtime.HostInfo
+import cx.m42.superizer.ui.shell.HostTheme
 import cx.m42.superizer.ui.shell.SuperizerShell
+import cx.m42.superizer.kit.KitAccent
 import cx.m42.superizer.ui.shell.ShellLayout
 import cx.m42.superizer.kit.kitTypography
 import cx.m42.unitool.home.RecentApps
@@ -275,9 +277,17 @@ private fun buildHost(
 /**
  * The root composable every entry point calls: the shell, the host's words for how things are kept
  * (06 §6), and — over everything — the keyring's sheet (02 §7) when there is a keyring.
+ *
+ * [overlay] is what the platform has to say whatever screen is up — Android's «Вышла сборка N» in
+ * the APK published to GitHub Releases (`update/SelfUpdate.kt`). It is drawn above the shell in the
+ * shell's own theme: a ui-kit dialog outside `HostTheme` comes out without its colours.
  */
 @Composable
-public fun UnitoolApp(superizer: Superizer, security: UnitoolSecurity? = null) {
+public fun UnitoolApp(
+    superizer: Superizer,
+    security: UnitoolSecurity? = null,
+    overlay: (@Composable (langTag: String) -> Unit)? = null,
+) {
     val langTag by superizer.settings.langTag.collectAsState()
     CompositionLocalProvider(LocalDiagnosticsStrings provides diagnosticsWords(langTag)) {
         // A tap on empty space puts the keyboard away (D710): a number pad on an iPhone has no key that
@@ -291,6 +301,11 @@ public fun UnitoolApp(superizer: Superizer, security: UnitoolSecurity? = null) {
             val chrome = remember(superizer) { unitoolChrome(superizer, recent) }
             SuperizerShell(superizer, Modifier, false, ShellLayout.Adaptive, kitTypography(), chrome)
             security?.let { KeyPromptSheet(it.prompts, langTag) }
+            if (overlay != null) {
+                val theme by superizer.settings.theme.collectAsState()
+                val accent by superizer.settings.accent.collectAsState()
+                HostTheme(theme, KitAccent.byId(accent) ?: KitAccent.Graphite, kitTypography()) { overlay(langTag) }
+            }
         }
     }
 }

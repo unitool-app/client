@@ -1,5 +1,6 @@
 package cx.m42.unitool
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -28,6 +29,8 @@ import cx.m42.unitool.i18n.securityStrings
 import cx.m42.unitool.security.AndroidSelfTest
 import cx.m42.unitool.security.KeyPrompts
 import cx.m42.unitool.security.UnitoolSecurity
+import cx.m42.unitool.update.SelfUpdate
+import cx.m42.unitool.update.createSelfUpdate
 import cx.m42.superizer.Superizer
 import cx.m42.superizer.host.platform.AndroidHost
 import cx.m42.superizer.host.push.PushTransport
@@ -64,11 +67,19 @@ class MainActivity : FragmentActivity() {
         // The system's key prompt is drawn over whichever activity is in front (01 §5.1).
         Holder.activity = this
 
+        // Null except in the `github` build type — the APK on GitHub Releases that updates itself.
+        val updates = Holder.updates(applicationContext)
         setContent {
             val superizer = remember { host() }
             remember { deliver(intent) }
-            UnitoolApp(superizer, Holder.security)
+            UnitoolApp(superizer, Holder.security, overlay = updates?.let { update -> { langTag -> update.Overlay(langTag) } })
         }
+    }
+
+    /** Every return to the front: the update's periodic check, and the way back from the install permission. */
+    override fun onResume() {
+        super.onResume()
+        Holder.updates(applicationContext)?.onForeground()
     }
 
     /**
@@ -149,6 +160,8 @@ class MainActivity : FragmentActivity() {
         )
         return buildUnitool(scope, debug = BuildConfig.DEBUG, security = security, tools = tools) {
             notifier(notifier)
+            // «Обновления» in Settings, below the host's own blocks — the `github` build only.
+            Holder.updates(applicationContext)?.let { hostSection(it.section) }
         }.also { Holder.superizer = it }
     }
 
@@ -199,6 +212,17 @@ class MainActivity : FragmentActivity() {
         var superizer: Superizer? = null
         var security: UnitoolSecurity? = null
         var activity: MainActivity? = null
+
+        private var updates: SelfUpdate? = null
+        private var updatesResolved = false
+
+        fun updates(app: Context): SelfUpdate? {
+            if (!updatesResolved) {
+                updates = createSelfUpdate(app)
+                updatesResolved = true
+            }
+            return updates
+        }
     }
 
     private companion object {

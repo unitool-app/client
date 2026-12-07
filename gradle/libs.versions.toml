@@ -33,7 +33,7 @@ googleServices = "4.5.0"
 # The library, as a dependency. Bumped by an explicit commit ("bump superizer to 0.2.0") so the
 # version this host is built against is a decision in the history rather than whatever was in
 # mavenLocal that afternoon.
-superizer = "0.11.0"
+superizer = "0.13.0"
 
 [libraries]
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeMultiplatform" }
@@ -63,9 +63,12 @@ superizer-ui-theme = { module = "cx.m42.superizer:ui-theme", version.ref = "supe
 superizer-ui = { module = "cx.m42.superizer:ui", version.ref = "superizer" }
 superizer-host = { module = "cx.m42.superizer:host", version.ref = "superizer" }
 superizer-testing = { module = "cx.m42.superizer:testing", version.ref = "superizer" }
-# Apps version themselves; the library version says nothing about them (02). 1.0.17 is the one
-# Superizer's publish.yml released together with 0.11.0, so its POM asks for that library.
-superizer-test-app = { module = "cx.m42.superizer.apps:test-app", version = "1.0.17" }
+# Self-update from GitHub Releases — taken by the `github` build type alone, never by the Play bundle
+# (composeApp/build.gradle.kts, src/androidGithub).
+superizer-updates = { module = "cx.m42.superizer:updates", version.ref = "superizer" }
+# Apps version themselves; the library version says nothing about them (02). 1.0.19 is the one
+# Superizer's publish.yml released together with 0.13.0, so its POM asks for that library.
+superizer-test-app = { module = "cx.m42.superizer.apps:test-app", version = "1.0.19" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

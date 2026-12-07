@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Merged into the `github` build type only — the APK published to GitHub Releases that updates
+    itself (src/androidGithub/kotlin/.../update/GithubSelfUpdate.kt, Superizer `updates`). The Play
+    build never carries this permission: Play forbids an app it distributes to update itself by
+    other means, and asks for a declaration before it accepts REQUEST_INSTALL_PACKAGES at all.
+    android-play.yml fails if it ever reaches the release manifest, or goes missing from this one.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- The PackageInstaller session's answer. Addressed explicitly, so not exported. -->
+        <receiver
+            android:name="cx.m42.superizer.updates.InstallResultReceiver"
+            android:exported="false" />
+
+        <!-- After the update replaced the app: one notification to bring it back. -->
+        <receiver
+            android:name="cx.m42.superizer.updates.UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

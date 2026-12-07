@@ -212,6 +212,35 @@ keytool -genkeypair -v \
 
 ---
 
+## The second channel: the APK on GitHub Releases
+
+Every push to `main` also publishes the release `android-<versionCode>` on `unitool-app/client`:
+`unitool-<versionCode>.apk` and `update.json` (written from the signed APK — sha256, size, signer,
+minSdk). The tag is the versionCode of the bundle that run built, so «сборка 1042» is one binary in
+both channels. The APK is the `github` build type: `release` plus Superizer's `updates`
+(`composeApp/src/androidGithub`), which checks the releases every 6 hours on return to the front,
+offers «Вышла сборка N», verifies the download (size, SHA-256, package, versionCode, the installed
+app's signing key) and hands it to the system installer. Settings → «Обновления» shows it too.
+
+What to know:
+
+- **Only `github` has it.** Play forbids an app it distributes to update itself, so the Play bundle
+  has neither the code nor `REQUEST_INSTALL_PACKAGES`; `android-play.yml` fails if the permission
+  reaches the release manifest or goes missing from the APK.
+- **A Play install cannot switch in place** — Play App Signing re-signs with Google's key, the APK
+  carries the upload key, and Android refuses the update. Uninstall once; the app says
+  «подписано другим ключом» rather than failing obscurely.
+- **For this channel the upload key is the signing key.** Resetting it in Play Console (or losing
+  it) means everyone who installed from GitHub reinstalls once.
+- **The repository must stay public**: the app reads the releases API without a token.
+
+Check locally: `./gradlew :composeApp:assembleGithub :composeApp:assembleRelease`, then
+`aapt2 dump badging <apk> | grep INSTALL_PACKAGES` — present in `github`, absent in `release`.
+On a phone: uninstall the Play copy, install the APK from a release, push anything to `main`, open
+the app — «Вышла сборка N+1», or Settings → «Обновления» → «Проверить обновления».
+
+---
+
 ## What the Superizer migration changed here
 
 The procedure above is unchanged. Three facts about the build are new and worth knowing before a

@@ -27,10 +27,21 @@ record is created and can never be changed for that listing afterwards.
 4. Runs **no tests and no listing check** (owner, 2026-10-11): a push to `main` goes straight to
    internal testing. `scripts/verify.sh` and `python3 play/check-listing.py` are run by hand, and
    `verify.yml` runs the first in CI on demand (`gh workflow run verify.yml --ref main`).
-5. Builds `:composeApp:bundleRelease` (the `.aab` Play takes) and `:composeApp:assembleRelease`
+5. Builds `:composeApp:bundleRelease` (the `.aab` Play takes) and `:composeApp:assembleGithub`
    (an `.apk`, because a bundle cannot be sideloaded and RELEASING.md §2 wants the release build
-   on a real device). Both, plus `mapping.txt`, are kept as run artifacts for 90 days.
-6. Verifies the APK is actually signed and that the bundle carries its `proguard.map`.
+   on a real device). The `github` build type is `release` plus Superizer's self-update
+   (`composeApp/src/androidGithub`) — the Play bundle has neither its code nor
+   `REQUEST_INSTALL_PACKAGES`. Kept as run artifacts for 90 days, with `mapping.txt`.
+6. Verifies the APK is signed by one key, is `cx.m42.unitool` at this versionCode, carries the
+   permission and both `cx.m42.superizer.updates.*` receivers, and writes `update.json` out of it
+   (versionCode, versionName, sha256, size, signer, minSdk); fails if the Play manifest has the
+   permission; checks the bundle carries its `proguard.map`.
+6a. **On every push to `main`** (and a manual run with `upload`): publishes the APK and
+   `update.json` as the GitHub release `android-<versionCode>`. Installed APKs from there check the
+   releases every 6 hours and offer «Вышла сборка N» (Settings → «Обновления»). A phone with the
+   Play install cannot take this APK over it — Play re-signs with its own key — and has to
+   uninstall once. The upload key is the signing key of this channel: resetting it in Play Console
+   means everyone on the GitHub channel reinstalls once.
 7. Uploads the bundle with `r0adkll/upload-google-play`.
 8. **Asks Play where the build actually landed** (`scripts/play-track-check.py`) and fails if the
    versionCode is not on the intended track. The upload action reports what it *sent*; this

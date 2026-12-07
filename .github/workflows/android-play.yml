@@ -43,7 +43,8 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  # The self-updating APK is published as a release of this repository (`android-<versionCode>`).
+  contents: write
   # Superizer from its GitHub Packages (env below).
   packages: read
 
@@ -214,26 +215,72 @@ jobs:
         run: ./gradlew :composeApp:bundleRelease --stacktrace
 
       # An APK as well, for installing on a phone directly — a Play bundle cannot be sideloaded,
-      # and RELEASING.md §2 wants the *release* build on a real device before it goes anywhere.
-      - name: Build the release APK
+      # and RELEASING.md §2 wants the release build on a real device before it goes anywhere. It is
+      # the `github` build type: `release` plus the self-update (composeApp/src/androidGithub), which
+      # Play must never receive — so a build type of its own, not this bundle unpacked.
+      - name: Build the self-updating APK
         env:
           ANDROID_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :composeApp:assembleRelease --stacktrace
+        run: ./gradlew :composeApp:assembleGithub --stacktrace
 
-      - name: Confirm the bundle is signed and carries its symbol map
+      # An unsigned APK is what this build produces with no keystore: Android refuses to install it,
+      # and Play rejects a bundle like it with a message that does not mention signing. The same step
+      # writes update.json — what an installed `github` build reads to decide whether to offer this
+      # one (Superizer `updates`, GithubReleases): versionCode, sha256, size, the signing certificate
+      # and minSdk, each read back from the signed APK itself, not from the sources.
+      - name: Verify the APK and write update.json
         run: |
           set -euo pipefail
-          APK=$(ls composeApp/build/outputs/apk/release/*.apk | head -1)
-          AAB=$(ls composeApp/build/outputs/bundle/release/*.aab | head -1)
           # Located by glob rather than named: a compileSdk bump changes the directory, and a
           # hard-coded 36.0.0 would fail here rather than where the version was changed.
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          # An unsigned artifact is what this build produces with no keystore, and Play rejects it
-          # with a message that does not mention signing at all.
-          "$APKSIGNER" verify --print-certs "$APK"
+          TOOLS=$(dirname "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)")
+          SRC=$(ls composeApp/build/outputs/apk/github/*.apk | head -1)
+          APK="unitool-$ANDROID_VERSION_CODE.apk"
+          mkdir -p dist
+          cp "$SRC" "dist/$APK"
+          "$TOOLS/apksigner" verify --print-certs "dist/$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # The prefix differs between build-tools versions ("Signer #1", "V2 Signer"); all must agree.
+          SIGNER=$(sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)
+          test -n "$SIGNER" || { echo "::error::the APK is not signed"; exit 1; }
+          test "$(printf '%s\n' "$SIGNER" | wc -l)" -eq 1 || { echo "::error::APK has more than one signer"; exit 1; }
+          "$TOOLS/aapt2" dump badging "dist/$APK" > "$RUNNER_TEMP/badging.txt"
+          head -1 "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='cx.m42.unitool' versionCode='$ANDROID_VERSION_CODE'" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::APK is not cx.m42.unitool versionCode $ANDROID_VERSION_CODE"; exit 1; }
+          grep -q "REQUEST_INSTALL_PACKAGES" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::the github APK lacks REQUEST_INSTALL_PACKAGES — the self-update manifest was not merged"; exit 1; }
+          "$TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "dist/$APK" > "$RUNNER_TEMP/manifest.txt"
+          for R in InstallResultReceiver UpdatedReceiver; do
+            grep -q "cx.m42.superizer.updates.$R" "$RUNNER_TEMP/manifest.txt" \
+              || { echo "::error::the github APK lacks the receiver $R"; exit 1; }
+          done
+          MINSDK=$(sed -n "s/^minSdkVersion:'\([0-9]*\)'/\1/p" "$RUNNER_TEMP/badging.txt")
+          VERSION_NAME=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")
+          python3 - "dist/$APK" "$SIGNER" "$MINSDK" "$VERSION_NAME" <<'PY'
+          import hashlib, json, os, sys
+          path, signer, minsdk, name = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          json.dump({
+              "versionCode": int(os.environ["ANDROID_VERSION_CODE"]), "versionName": name,
+              "apk": os.path.basename(path), "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+              "size": os.path.getsize(path), "signer": signer, "minSdk": minsdk,
+          }, open("dist/update.json", "w"), indent=2)
+          PY
+          cat dist/update.json
+          # The Play bundle has to be clean of all of this; checked here because the two build types
+          # share a manifest and one wrong source set would put the permission into Play.
+          ./gradlew -q :composeApp:processReleaseMainManifest
+          if grep -q REQUEST_INSTALL_PACKAGES composeApp/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml; then
+            echo "::error::the Play build carries REQUEST_INSTALL_PACKAGES"
+            exit 1
+          fi
+
+      - name: Confirm the bundle carries its symbol map
+        run: |
+          set -euo pipefail
+          AAB=$(ls composeApp/build/outputs/bundle/release/*.aab | head -1)
           # R8 renames everything, so a Play Console crash is unreadable without the map. AGP puts
           # it inside the bundle (RELEASING.md §3) — verified here rather than assumed, because the
           # failure mode is a stack trace nobody can read months later.
@@ -247,7 +294,7 @@ jobs:
           name: android-release-${{ github.run_number }}
           path: |
             composeApp/build/outputs/bundle/release/*.aab
-            composeApp/build/outputs/apk/release/*.apk
+            dist/*
             composeApp/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 90
@@ -274,6 +321,33 @@ jobs:
       # refuses it outright ("must not be set") when changes there go to review on their own, which
       # is what failed run 31. So the bundle is uploaded by hand from this run's artifact, or by a
       # dispatch made with the Console open.
+      # The other channel of the same build: installed `github` APKs list this repository's releases,
+      # take the highest `android-<versionCode>` that carries update.json, and offer it (Superizer
+      # `updates`). The tag is this run's versionCode, so «сборка 1042» is one binary in both
+      # channels. Every push to main publishes one — unlike Play, nobody reviews this channel — and
+      # before the Play step, so a Play failure does not hold back phones that never came from Play.
+      # A re-run of the same run_number replaces the assets instead of failing on the existing tag.
+      - name: Publish the APK to GitHub Releases
+        if: github.event_name == 'push' || inputs.upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="android-$ANDROID_VERSION_CODE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/update.json --clobber
+          else
+            {
+              git log -1 --format='%s' "$GITHUB_SHA"
+              echo
+              echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID · commit ${GITHUB_SHA::7}"
+            } > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" dist/*.apk dist/update.json \
+              --target "$GITHUB_SHA" \
+              --title "Unitool Android $ANDROID_VERSION_CODE" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+
       - name: Publish to Google Play
         if: inputs.upload
         uses: r0adkll/upload-google-play@v1
@@ -325,4 +399,5 @@ jobs:
             echo "| Superizer | \`${{ steps.superizer.outputs.library }}\` (from GitHub Packages) |"
             echo "| Track | \`${{ inputs.track || 'internal' }}\` |"
             echo "| Uploaded | ${{ inputs.upload == true }} |"
+            echo "| GitHub release | \`android-$((1000 + GITHUB_RUN_NUMBER))\` (${{ github.event_name == 'push' || inputs.upload == true }}) |"
           } >> "$GITHUB_STEP_SUMMARY"

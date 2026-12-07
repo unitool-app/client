@@ -233,6 +233,12 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
         }
+        // Superizer's self-update, in the `github` build type alone (see `buildTypes` below): the Play
+        // bundle carries neither the code nor its permission. Matched lazily — the Kotlin source set
+        // of a build type exists only once `android {}` has declared it.
+        matching { it.name == "androidGithub" }.configureEach {
+            dependencies { implementation(libs.superizer.updates) }
+        }
         desktopMain.dependencies {
             implementation(compose.desktop.currentOs)
         }
@@ -343,6 +349,29 @@ android {
             // Absent keystore ⇒ an unsigned release artifact, which still builds.
             signingConfig = signingConfigs.findByName("release")
         }
+        // The APK published to this repository's GitHub Releases (android-play.yml, tag
+        // `android-<versionCode>`), which then updates itself from there (Superizer `updates`).
+        // `release` in every respect — same key, same versionCode as the bundle of that run — plus
+        // `src/androidGithub`: the code, and the manifest with REQUEST_INSTALL_PACKAGES and the
+        // library's two receivers. A build type and not a runtime switch, because Play forbids an
+        // app it distributes to update itself, and the permission in the Play manifest alone needs
+        // a declaration. `release` and `debug` answer `createSelfUpdate` with null.
+        //
+        // Same applicationId on purpose (push, the server's device rows). The cost: a phone with
+        // the Play install cannot move to this APK in place — Play re-signs with its own key — and
+        // has to uninstall once; the app says so instead of failing obscurely.
+        create("github") {
+            initWith(getByName("release"))
+            // The library modules (:apps:*, :services:*, Superizer) have no `github` variant.
+            matchingFallbacks += "release"
+        }
+    }
+
+    sourceSets {
+        // Named here and not left to the Kotlin plugin's `src/androidGithub` layout: that path is
+        // applied after AGP has collected each variant's manifest overlays, so without this line the
+        // `github` APK compiles the self-update and silently lacks its permission and receivers.
+        getByName("github").manifest.srcFile("src/androidGithub/AndroidManifest.xml")
     }
 
     bundle {
