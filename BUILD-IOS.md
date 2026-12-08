@@ -49,8 +49,8 @@ the result there. On that Mac, build for the device instead: `-configuration Rel
 
 ## Signing
 
-`iosApp/Configuration/Config.xcconfig` sets `TEAM_ID` (the team agentiz is signed with),
-`BUNDLE_ID=cx.m42.unitool` and `APP_NAME=Unitool`. Code signing is Automatic. For push, the App ID
+`iosApp/Configuration/Config.xcconfig` sets `TEAM_ID` (the Apple Developer team),
+`BUNDLE_ID=cx.m42.tool37` and `APP_NAME=Unitool`. Code signing is Automatic. For push, the App ID
 needs the **Push Notifications** capability. Release uses `iosApp.entitlements`
 (`aps-environment=production`) and Debug uses `iosAppDebug.entitlements` (`development`). A profile
 without the capability fails the build rather than producing an app that never registers.
@@ -61,7 +61,7 @@ and a third lane, a Debug build for the simulator, only on a push to `ios-simula
 
 - **Unsigned device build, signed here.** The `device` lane builds Release for `iphoneos` with
   signing off and uploads `Unitool.app`. On a Mac with the development certificate and a
-  *development* profile for the explicit App ID `cx.m42.unitool` (Push Notifications on, this
+  *development* profile for the explicit App ID `cx.m42.tool37` (Push Notifications on, this
   iPhone's UDID in it):
 
       IOS_SIGN_IDENTITY=<cert SHA-1> IOS_PROFILE=~/Library/MobileDevice/Provisioning\ Profiles/<uuid>.mobileprovision \
@@ -75,13 +75,13 @@ and a third lane, a Debug build for the simulator, only on a push to `ios-simula
   |---|---|
   | `IOS_DIST_CERT_P12_BASE64` | Apple Distribution certificate with its private key, `.p12`, base64 |
   | `IOS_DIST_CERT_PASSWORD` | the `.p12` password |
-  | `IOS_PROFILE_BASE64` | App Store profile for `cx.m42.unitool` made with that certificate, `.mobileprovision`, base64 |
+  | `IOS_PROFILE_BASE64` | App Store profile for `cx.m42.tool37` made with that certificate, `.mobileprovision`, base64 |
   | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` | App Store Connect API key (App Manager), its issuer, the `.p8` base64 |
 
   Signing is manual, as in agentiz: automatic signing on a clean runner would mint a development
   certificate every run, and an App Manager key is not sure to be allowed to. The certificate and
-  the key are the team's and agentiz's serve; the profile is per app. It is made at
-  developer.apple.com → Profiles → **+** → App Store Connect → App ID `cx.m42.unitool` (with Push
+  the key are the team's and serve all its apps; the profile is per app. It is made at
+  developer.apple.com → Profiles → **+** → App Store Connect → App ID `cx.m42.tool37` (with Push
   Notifications on, or `aps-environment` is missing) → the distribution certificate.
   `scripts/ios-ci-signing.py` checks the profile against the certificate and the app before
   anything is built and names the secret that is wrong.
@@ -103,7 +103,7 @@ and a third lane, a Debug build for the simulator, only on a push to `ios-simula
 Push goes through Firebase Cloud Messaging, as on Android, so the server sends one kind of message
 to both. What iOS needs on top:
 
-1. Register the iOS app `cx.m42.unitool` in the same Firebase project as the Android one and
+1. Register the iOS app `cx.m42.tool37` in the same Firebase project as the Android one and
    download `GoogleService-Info.plist` into `iosApp/iosApp/`. It is gitignored. CI would write it
    from `GOOGLE_SERVICE_INFO_PLIST_BASE64`.
 2. Upload an APNs key (`.p8`) in the Firebase console → Project settings → Cloud Messaging. The key

@@ -8,7 +8,7 @@
 #   IOS_PROFILE=~/Library/MobileDevice/Provisioning\ Profiles/<uuid>.mobileprovision \
 #   scripts/ios-sign-and-install.sh build/Unitool.app
 #
-# The profile must be a *development* profile for the explicit App ID cx.m42.unitool with Push
+# The profile must be a *development* profile for the explicit App ID cx.m42.tool37 with Push
 # Notifications, listing this iPhone's UDID (BUILD-IOS.md, Signing). A wildcard profile carries no
 # aps-environment and the signed app would never register for push. Entitlements are taken from
 # the profile, not from the repository, so what gets signed is exactly what Apple authorised.
@@ -20,7 +20,7 @@ set -euo pipefail
 
 APP_PATH="${1:?usage: $0 <path-to-unsigned Unitool.app>}"
 IDENTITY="${IOS_SIGN_IDENTITY:?set IOS_SIGN_IDENTITY to the SHA-1 of the certificate (security find-identity -v -p codesigning)}"
-PROFILE="${IOS_PROFILE:?set IOS_PROFILE to the development .mobileprovision for cx.m42.unitool}"
+PROFILE="${IOS_PROFILE:?set IOS_PROFILE to the development .mobileprovision for cx.m42.tool37}"
 
 [ -d "$APP_PATH" ] || { echo "not an .app bundle: $APP_PATH" >&2; exit 1; }
 [ -f "$PROFILE" ] || { echo "profile not found: $PROFILE" >&2; exit 1; }

@@ -1,8 +1,8 @@
-// The Apple Developer team that signs the app — the same team agentiz is signed with.
-TEAM_ID=5K5GDFV386
-// The same identifier as the Android application id. The two stores never compare them; keeping
-// them equal is only so that "the Unitool app" is one string wherever it is looked up.
-BUNDLE_ID=cx.m42.unitool
+// The Apple Developer team that signs the app (changed 2026-12-08).
+TEAM_ID=ZK66E83UL5
+// Not the Android application id (cx.m42.unitool): the app record of the previous team keeps that
+// one, and Apple does not free a bundle id that has had a build uploaded.
+BUNDLE_ID=cx.m42.tool37
 APP_NAME=Unitool
 // The name under the icon on the Home Screen. Only what a person sees: the bundle, the executable,
 // the scheme and CI all stay Unitool (APP_NAME), and a Swift module name cannot start with a digit.
